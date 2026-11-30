@@ -119,9 +119,17 @@ The kit tracks EigenScript `main`: CI clones it at HEAD, with no pin. The
 kit's job is to stand in for the runtime's current `gfx_*` builtins, so it
 follows the runtime rather than a snapshot of it. The daily run is what makes
 that safe: a change on EigenScript `main` that breaks the kit shows within a
-day, without a push here. A consumer still pins the kit's own commit in its
-lockfile (below), so a kit change reaches a consumer only when it moves that
-pin.
+day, without a push here.
+
+GitHub turns off a public repository's schedule after 60 days with no
+activity. The workflow's `keepalive` job re-enables the workflow through the
+API on every scheduled run, the call the `gh-workflow-keepalive` action uses
+to keep a schedule alive. If the schedule is ever found off (Actions tab,
+workflow "CI"), enable it there or with
+`gh workflow enable test.yml --repo InauguralSystems/eigs-gfx-testkit`.
+
+A consumer still pins the kit's own commit in its lockfile (below), so a kit
+change reaches a consumer only when it moves that pin.
 
 ## Publish
 
