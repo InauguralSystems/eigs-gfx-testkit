@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The kit tracks EigenScript main (see README "Which EigenScript"): a daily
+  # run shows a break from main within a day, without a push here (#3).
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
 
 jobs:
   test:
@@ -32,3 +37,22 @@ jobs:
 
       - name: Planted faults (each stub drops its call; tests must go red)
         run: bash tests/plant_drop.sh
+
+  # GitHub disables a public repository's scheduled workflows after 60 days
+  # with no repository activity. Re-enabling the workflow through the API on
+  # each scheduled run resets that count, so the daily run keeps running in a
+  # repository that goes months without a push (#3). The gh-workflow-keepalive
+  # action keeps schedules alive with this same call. It runs even when the
+  # tests failed, since a red run is the one that must keep coming, and on
+  # workflow_dispatch too, so a run by hand shows that the call is allowed.
+  keepalive:
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow (the keepalive call)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/test.yml/enable"

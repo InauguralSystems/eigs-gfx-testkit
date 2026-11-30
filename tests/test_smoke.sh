@@ -36,10 +36,10 @@ print of ((gfx_testkit_count of "rrect") > 0)
 print of ((gfx_testkit_count of "text") > 0)
 print of (gfx_testkit_clip of [])
 print of (text_width of ["Click", 1])
-dispatch of [b, {"type": "mousedown", "button": 1, "x": 20, "y": 30}]
-dispatch of [b, {"type": "mouseup", "button": 1, "x": 20, "y": 30}]
-dispatch of [b, {"type": "mousedown", "button": 1, "x": 20, "y": 30}]
-dispatch of [b, {"type": "mouseup", "button": 1, "x": 20, "y": 30}]
+ui_dispatch of [b, {"type": "mousedown", "button": 1, "x": 20, "y": 30}]
+ui_dispatch of [b, {"type": "mouseup", "button": 1, "x": 20, "y": 30}]
+ui_dispatch of [b, {"type": "mousedown", "button": 1, "x": 20, "y": 30}]
+ui_dispatch of [b, {"type": "mouseup", "button": 1, "x": 20, "y": 30}]
 print of clicks.n
 EOF
     (cd "$TMP/test" && "$EIGS" app_test.eigs 2>&1)
