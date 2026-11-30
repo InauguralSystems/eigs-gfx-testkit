@@ -52,7 +52,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Re-enable this workflow (resets the 60-day inactivity count)
+      - name: Re-enable this workflow (the keepalive call)
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/test.yml/enable"
