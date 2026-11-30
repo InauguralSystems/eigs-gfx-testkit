@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The kit tracks EigenScript main (see README "Which EigenScript"): a daily
+  # run shows a break from main within a day, without a push here (#3).
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
 
 jobs:
   test:
