@@ -123,7 +123,11 @@ define kind_of(f, arg) as:
         return e.kind
     return "nothing"
 
-png is "../tests/fixtures/3x2.png"
+# run from the repository's root or from tests/
+here is ""
+if not (file_exists of "fixtures/3x2.png"):
+    here is "tests/"
+png is f"{here}fixtures/3x2.png"
 img is gfx_image_load of png
 check of ["image size comes from the file", gfx_image_size of img, [3, 2]]
 check of ["a capture has the size asked for", gfx_image_size of (gfx_image_capture of [5, 5, 40, 30]), [40, 30]]
@@ -133,7 +137,7 @@ check of ["a freed image cannot be drawn", kind_of of [gfx_image_draw, [img, 0, 
 check of ["nor freed twice", kind_of of [gfx_image_free, img], "value"]
 check of ["nor measured", kind_of of [gfx_image_size, img], "value"]
 check of ["a missing file raises io", kind_of of [gfx_image_load, "no/such.png"], "io"]
-check of ["a file that is not a PNG raises value", kind_of of [gfx_image_load, "test_gfx_testkit.eigs"], "value"]
+check of ["a file that is not a PNG raises value", kind_of of [gfx_image_load, f"{here}test_gfx_testkit.eigs"], "value"]
 check of ["loads are counted", gfx_testkit_count of "image_load", 3]
 check of ["frees are counted", gfx_testkit_count of "image_free", 2]
 check of ["size queries are counted", gfx_testkit_count of "image_size", 3]
