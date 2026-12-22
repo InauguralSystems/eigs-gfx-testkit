@@ -13,26 +13,32 @@
 #   -a         draw every frame, not only the ones with a picture; needed when
 #              the program paints over the last frame or reads pixels back
 #   -r SEED    the random seed (default 1), so a tape replays the same game
+#   -k DIR     keep what the program writes in DIR, and begin with what is there:
+#              two runs with the same DIR are two starts of the same program
+#              (a file that it deletes comes back)
 #   -q         do not repeat the program's own output
 #
 # The program runs from its project's root, the nearest folder at or above it
-# with an eigs.json, and from its own folder when there is none.
+# with an eigs.json, and from its own folder when there is none. It runs in a
+# copy of that folder, so your files stay as they are. What it wrote there is
+# named at the end, and gone unless you gave -k: a game that saves will not
+# remember the last run without it.
 #
-# Needs Xvfb and Python 3. Nothing appears on your screen, nothing is written
-# beside the program, and no time is slept through: a minute of play takes as
-# long as it takes to compute. Exit status is the program's own, 3 when it
-# ended without any picture the tape asked for, 2 when it could not start.
+# Needs Xvfb and Python 3. Nothing appears on your screen, and no time is slept
+# through: a minute of play takes as long as it takes to compute. Exit status is
+# the program's own, 3 when it ended without any picture the tape asked for, 2
+# when it could not start.
 set -euo pipefail
 
 usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 die() { echo "drive.sh: $*" >&2; exit 2; }
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-TAPE= OUT=drive-out SIZE=1280x800 LIMIT=60 QUIET=0 ALL=0 SEED=1 BIN=${EIGENSCRIPT:-eigenscript}
-while getopts "t:o:s:l:e:r:aqh" opt; do
+TAPE= OUT=drive-out KEEP= SIZE=1280x800 LIMIT=60 QUIET=0 ALL=0 SEED=1 BIN=${EIGENSCRIPT:-eigenscript}
+while getopts "t:o:s:l:e:r:k:aqh" opt; do
     case $opt in
         t) TAPE=$OPTARG ;; o) OUT=$OPTARG ;; s) SIZE=$OPTARG ;; l) LIMIT=$OPTARG ;;
-        e) BIN=$OPTARG ;; a) ALL=1 ;; r) SEED=$OPTARG ;; q) QUIET=1 ;; *) usage ;;
+        e) BIN=$OPTARG ;; a) ALL=1 ;; r) SEED=$OPTARG ;; k) KEEP=$OPTARG ;; q) QUIET=1 ;; *) usage ;;
     esac
 done
 shift $((OPTIND - 1))
@@ -53,8 +59,16 @@ ROOT=$APP
 while [ "$ROOT" != / ] && [ ! -f "$ROOT/eigs.json" ]; do ROOT=$(dirname "$ROOT"); done
 [ -f "$ROOT/eigs.json" ] || ROOT=$APP
 PROG=$APP/$(basename "$PROG")
+shopt -s dotglob nullglob
+FILES=()
+for f in "$ROOT"/*; do [ "${f##*/}" = .git ] || FILES+=("$f"); done
+shopt -u dotglob nullglob
+# what links lead to counts too: it is copied as well
+MB=$(($( (du -skcL "${FILES[@]}" 2>/dev/null || true) | tail -1 | cut -f1) / 1024))
+[ "$MB" -lt "${DRIVE_COPY_MB:-1024}" ] || die "$ROOT holds $MB MB, too much to copy: put an eigs.json beside the program to make that folder its project, or raise DRIVE_COPY_MB"
+if [ -n "$KEEP" ]; then mkdir -p "$KEEP"; KEEP=$(cd "$KEEP" && pwd); fi
 
-WORK=$(mktemp -d)
+WORK=$(cd "$(mktemp -d)" && pwd -P)
 XPID=
 cleanup() {
     [ -z "$XPID" ] || { kill "$XPID" 2>/dev/null; wait "$XPID" 2>/dev/null; } || true
@@ -62,13 +76,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The program finds its files from the root, and so must the wrapper. A
-# directory of links to the root (its eigs.json among them) gives both, and
-# keeps new files the program writes there out of the project.
+# The program finds its files from the root, and so must the wrapper. In a copy
+# it can write what it likes. Links to it would not do: a program that saves
+# into a folder that is there already would save into the project.
 mkdir "$WORK/app" "$WORK/shots"
-shopt -s dotglob nullglob
-for f in "$ROOT"/*; do ln -s "$f" "$WORK/app/"; done
-shopt -u dotglob nullglob
+cp -Rp "${FILES[@]}" "$WORK/app/"
+# Nor would a link that leads out of the copy: what it leads to takes its place.
+# One that is broken in the project stays broken here.
+find "$WORK/app" -type l >"$WORK/links"
+while IFS= read -r link; do
+    from=$ROOT/${link#"$WORK/app/"}
+    case $(readlink -f "$link" || true) in
+        "$WORK/app/"*) [ ! -e "$link" ] || continue ;;
+    esac
+    if [ -e "$from" ]; then rm "$link"; cp -RLp "$from" "$link"; fi
+done <"$WORK/links"
+[ -z "$KEEP" ] || cp -Rp "$KEEP/." "$WORK/app/"
 if [ -n "$TAPE" ]; then cp "$TAPE" "$WORK/tape"; else printf '1 shot\n2 quit\n' >"$WORK/tape"; fi
 printf 'load_file of "%s"\nseed_random of %s\nGFX_DRIVE.all is %s\ngfx_drive_tape of (read_text of "%s")\nload_file of "%s"\n' \
     "$HERE/gfx_drive.eigs" "$SEED" "$ALL" "$WORK/tape" "${PROG#"${ROOT%/}/"}" >"$WORK/app/.gfx_drive_main.eigs"
@@ -79,13 +102,15 @@ XPID=$!
 read -r -t 20 DISPLAY_NUMBER <"$WORK/display" || die "Xvfb did not start: $(tail -1 "$WORK/xvfb.log")"
 
 rc=0
+touch "$WORK/began"
 (
     cd "$WORK/app"
     exec env -u WAYLAND_DISPLAY DISPLAY=":$DISPLAY_NUMBER" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy \
         LIBGL_ALWAYS_SOFTWARE=1 EIGS_GFX_DUMP="$WORK/shots" \
         timeout "$LIMIT" "$BIN" .gfx_drive_main.eigs "$@" </dev/null
 ) >"$WORK/out" 2>&1 || rc=$?
-if [ "$QUIET" = 0 ] || [ "$rc" != 0 ]; then cat "$WORK/out"; fi
+# the copy is nobody's business: name files as they are called in the project
+if [ "$QUIET" = 0 ] || [ "$rc" != 0 ]; then sed "s|$WORK/app/||g" "$WORK/out"; fi
 [ "$rc" != 124 ] || echo "drive.sh: stopped after $LIMIT s (-l)" >&2
 
 shopt -s nullglob
@@ -96,6 +121,18 @@ done
 want=$(grep -cE '^[[:space:]]*[+0-9]+[[:space:]]+shot([[:space:]]|$)' "$WORK/tape" || true)
 if [ ${#shots[@]} -gt 1 ]; then
     python3 "$HERE/tools/frames.py" sheet "$OUT/sheet.png" "${shots[@]}" >/dev/null
+fi
+wrote=$(cd "$WORK/app" && find . -type f -newer "$WORK/began" | sed 's|^\./||' | sort)
+if [ -n "$wrote" ]; then
+    where="gone now; -k DIR keeps them for the next run"
+    if [ -n "$KEEP" ]; then
+        where="kept in $KEEP"
+        while IFS= read -r f; do
+            mkdir -p "$KEEP/$(dirname "$f")"
+            cp -p "$WORK/app/$f" "$KEEP/$f"
+        done <<<"$wrote"
+    fi
+    echo "drive.sh: the program wrote $(printf '%s\n' "$wrote" | wc -l | tr -d ' ') file(s), $where: $(printf '%s\n' "$wrote" | head -5 | paste -sd' ' -)"
 fi
 echo "drive.sh: ${#shots[@]} of $want picture(s) in $OUT"
 if [ "$rc" = 0 ] && [ ${#shots[@]} -lt "$want" ]; then rc=3; fi

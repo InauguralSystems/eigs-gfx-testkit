@@ -127,6 +127,11 @@ frames with a picture are drawn. `-a` draws them all, for a program that
 paints over its last frame or reads pixels back; a program that reads pixels
 from an undrawn frame is stopped with a message, never given old ones.
 
+It runs in a copy of its project, so it can save without touching your files.
+What it wrote is named at the end and then gone. With `-k DIR` it is kept, and
+the next run with the same `DIR` begins with it, like a second start: without
+that a game seems to forget everything when it closes.
+
 `tools/frames.py` works on the results:
 
 ```sh

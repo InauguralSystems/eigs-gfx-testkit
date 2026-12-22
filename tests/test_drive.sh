@@ -7,6 +7,7 @@ KIT=$PWD
 APP=$PWD/tests/fixtures/drive/app.eigs
 # below its project's root, which its eigs.json marks
 DEEP=$PWD/tests/fixtures/drive_root/tools/deep.eigs
+MEMORY=$PWD/tests/fixtures/drive_root/tools/memory.eigs
 EIGENSCRIPT=$(command -v "${EIGENSCRIPT:-eigenscript}") || { echo "FAIL no EigenScript binary; set EIGENSCRIPT"; exit 2; }
 export EIGENSCRIPT PYTHONDONTWRITEBYTECODE=1
 T=$(mktemp -d)
@@ -34,7 +35,7 @@ want() { # label got wanted
     if [ "$2" = "$3" ]; then ok "$1"; else no "$1" "got  $2" "want $3"; fi
 }
 
-listing() { (cd tests/fixtures && find drive drive_root | sort); }
+listing() { (cd tests/fixtures && find drive drive_root | sort && find drive drive_root -type f -exec cksum {} + | sort); }
 before=$(listing)
 STORY='2 shot start\n+3 hold right 30\n+40 shot moved\n+0 click 30 50\n+2 shot clicked\n+1 down shift\n+0 key s\n+0 up shift\n+1 key s\n+1 wheel -2\n+1 resize 80 120\n+2 shot narrow\n+200 quit\n'
 drive story "$STORY" "$APP" &
@@ -52,6 +53,21 @@ drive verb '# a comment\n5 jump\n' "$APP" &
 drive order '9 quit\n5 key a\n' "$APP" &
 drive number '5 click 10 ten\n' "$APP" &
 drive count '5 click 10\n' "$APP" &
+wait
+
+# a project whose folders are links that lead out of it, or nowhere
+mkdir "$T/linked"
+cp -R tests/fixtures/drive_root "$T/shared"
+cp "$T/shared/eigs.json" "$DEEP" "$MEMORY" "$T/linked/"
+ln -s ../shared/src "$T/linked/src"
+ln -s "$T/shared/saves" "$T/linked/saves"
+ln -s nowhere "$T/linked/broken"
+drive link '5 shot a\n9 quit\n' "$T/linked/deep.eigs" &
+drive link_save '5 shot a\n9 quit\n' "$T/linked/memory.eigs" &
+# three starts of a program that saves; the last two share a folder
+drive save1 '5 shot a\n9 quit\n' "$MEMORY" &
+drive save2 '5 shot a\n9 quit\n' -k "$T/kept" "$MEMORY"
+drive save3 '5 shot a\n9 quit\n' -k "$T/kept" "$MEMORY"
 wait
 
 want "the story runs clean" "$(cat "$T/story.rc")" 0
@@ -83,6 +99,16 @@ want "a word that is not a number is named by line" "$(cat "$T/number.rc") $(say
 want "a missing word is named by line" "$(cat "$T/count.rc") $(says count "tape line 1: 'click' takes 2 to 3")" "1 yes"
 "$KIT/tools/drive.sh" -o "$T/story" "$APP" >"$T/reuse.out" 2>&1
 want "a used output directory is refused" "$? $(says reuse 'is not empty')" "2 yes"
-want "nothing is written beside the program" "$(listing)" "$before"
+starts() { grep -oE '^start [0-9]+' "$T/$1.out"; }
+want "what a program saves is gone after a run" "$(starts save1) $(starts save2) $(says save1 'wrote 2 file(s), gone now')" "start 8 start 8 yes"
+want "and named" "$(says save1 'notes/last saves/starts')" yes
+want "with -k the next run finds it" "$(starts save3) $(cat "$T/kept/saves/starts") $(says save3 "kept in $T/kept")" "start 9 9 yes"
+want "a link out of the project can be read through" "$(cat "$T/link.rc") $(says link 'deep: done')" "0 yes"
+want "but not written through" "$(starts link_save) $(cat "$T/shared/saves/starts")" "start 8 7"
+DRIVE_COPY_MB=0 "$KIT/tools/drive.sh" -o "$T/big" "$APP" >"$T/big.out" 2>&1
+want "a project too big to copy is refused" "$? $(says big 'too much to copy')" "2 yes"
+want "a program that writes nothing is not said to" "$(says story 'the program wrote')" no
+want "errors name the project's files, not the copy" "$(says fails "$(basename "$APP")") $(says fails '/app/app.eigs')" "yes no"
+want "nothing in the program's folder is new or changed" "$(listing)" "$before"
 [ $bad = 0 ] && echo "drive: all passed" || echo "drive: FAILED"
 exit $bad
