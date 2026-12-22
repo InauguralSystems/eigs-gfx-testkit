@@ -53,6 +53,7 @@ job clock-runs-double drive gfx_drive.eigs 'd.ms is d.ms + 1.0' 'd.ms is d.ms + 
 job real-clock drive gfx_drive.eigs 'return floor of GFX_DRIVE.ms' 'return floor of ((clock_ns_real of null) / 1000000)'
 job stale-pixels-allowed drive gfx_drive.eigs '_gfxdr_need of "gfx_read"' 'd is 0'
 job seed-ignored drive tools/drive.sh '"$SEED" "$ALL"' '1 "$ALL"'
+job root-not-looked-for drive tools/drive.sh '[ ! -f "$ROOT/eigs.json" ]; do' 'false; do'
 job missing-picture-ignored drive tools/drive.sh 'then rc=3; fi' 'then rc=0; fi'
 job crash-ignored drive tools/drive.sh '>"$WORK/out" 2>&1 || rc=$?' '>"$WORK/out" 2>&1 || true'
 job diff-blind-to-blue frames tools/frames.py 'zip(gaps[0::3], gaps[1::3], gaps[2::3])' 'zip(gaps[0::3], gaps[1::3])'

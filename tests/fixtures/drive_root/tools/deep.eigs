@@ -1,0 +1,16 @@
+# A program below its project's root: it loads a module and reads a file by
+# their paths from the root, the way a consumer's tools/ harness does.
+load_file of "src/paint.eigs"
+gfx_open of [320, 240, "deep"]
+running is true
+loop while running:
+    ev is gfx_poll of null
+    loop while ev != null:
+        if ev.type == "quit":
+            running is false
+        ev is gfx_poll of null
+    paint of (num of (trim of (read_text of "src/level.txt")))
+    gfx_present of null
+    gfx_delay of 16
+gfx_close of null
+print of "deep: done"

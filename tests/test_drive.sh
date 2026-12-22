@@ -8,6 +8,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 KIT=$(cd "${1:-.}" && pwd)
 APP=$PWD/tests/fixtures/drive/app.eigs
+# below its project's root, which its eigs.json marks
+DEEP=$PWD/tests/fixtures/drive_root/tools/deep.eigs
 EIGENSCRIPT=$(command -v "${EIGENSCRIPT:-eigenscript}") || { echo "FAIL no EigenScript binary; set EIGENSCRIPT"; exit 2; }
 export EIGENSCRIPT PYTHONDONTWRITEBYTECODE=1
 T=$(mktemp -d)
@@ -35,7 +37,8 @@ want() { # label got wanted
     if [ "$2" = "$3" ]; then ok "$1"; else no "$1" "got  $2" "want $3"; fi
 }
 
-before=$(ls -A tests/fixtures/drive)
+listing() { (cd tests/fixtures && find drive drive_root | sort); }
+before=$(listing)
 STORY='2 shot start\n+3 hold right 30\n+40 shot moved\n+0 click 30 50\n+2 shot clicked\n+1 down shift\n+0 key s\n+0 up shift\n+1 key s\n+1 wheel -2\n+1 resize 80 120\n+2 shot narrow\n+200 quit\n'
 drive story "$STORY" "$APP" &
 drive again "$STORY" "$APP" &
@@ -46,6 +49,7 @@ drive reads '5 shot a\n9 quit\n' "$APP" read &
 drive reads_all '5 shot a\n9 quit\n' -a "$APP" read &
 drive fails '5 shot a\n9 quit\n' "$APP" fail &
 drive early '5 quit\n90 shot never\n' "$APP" &
+drive deep '5 shot a\n9 quit\n' "$DEEP" &
 wait
 drive verb '# a comment\n5 jump\n' "$APP" &
 drive order '9 quit\n5 key a\n' "$APP" &
@@ -75,12 +79,13 @@ want "reading pixels of an undrawn frame is refused" "$(cat "$T/reads.rc") $(say
 want "and allowed when every frame is drawn" "$(cat "$T/reads_all.rc")" 0
 want "a program that fails is a failure" "$(cat "$T/fails.rc") $(says fails 'the program failed')" "1 yes"
 want "a picture that was never taken is a failure" "$(cat "$T/early.rc") $(says early '0 of 1 picture')" "3 yes"
+want "a program in a subfolder reads files from its project's root" "$(cat "$T/deep.rc") $(says deep 'deep: done') $(pixel "$T/deep/01-a.png" 5 5)" "0 yes 120,0,0"
 want "an unknown verb is named by line" "$(cat "$T/verb.rc") $(says verb "tape line 2: no verb 'jump'")" "1 yes"
 want "steps out of order are named by line" "$(cat "$T/order.rc") $(says order 'tape line 2: frame 5 is before frame 9')" "1 yes"
 want "a word that is not a number is named by line" "$(cat "$T/number.rc") $(says number "tape line 1: 'ten' is not a number")" "1 yes"
 want "a missing word is named by line" "$(cat "$T/count.rc") $(says count "tape line 1: 'click' takes 2 to 3")" "1 yes"
 "$KIT/tools/drive.sh" -o "$T/story" "$APP" >"$T/reuse.out" 2>&1
 want "a used output directory is refused" "$? $(says reuse 'is not empty')" "2 yes"
-want "nothing is written beside the program" "$(ls -A tests/fixtures/drive)" "$before"
+want "nothing is written beside the program" "$(listing)" "$before"
 [ $bad = 0 ] && echo "drive: all passed" || echo "drive: FAILED"
 exit $bad

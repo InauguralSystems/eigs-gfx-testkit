@@ -1,0 +1,2 @@
+define paint(level) as:
+    gfx_clear of [level, 0, 0]

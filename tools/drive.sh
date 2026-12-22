@@ -15,6 +15,9 @@
 #   -r SEED    the random seed (default 1), so a tape replays the same game
 #   -q         do not repeat the program's own output
 #
+# The program runs from its project's root, the nearest folder at or above it
+# with an eigs.json, and from its own folder when there is none.
+#
 # Needs Xvfb and Python 3. Nothing appears on your screen, nothing is written
 # beside the program, and no time is slept through: a minute of play takes as
 # long as it takes to compute. Exit status is the program's own, 3 when it
@@ -46,6 +49,10 @@ mkdir -p "$OUT"
 [ -z "$(ls -A "$OUT")" ] || die "$OUT is not empty; an old picture could pass for a new one"
 OUT=$(cd "$OUT" && pwd)
 APP=$(cd "$(dirname "$PROG")" && pwd)
+ROOT=$APP
+while [ "$ROOT" != / ] && [ ! -f "$ROOT/eigs.json" ]; do ROOT=$(dirname "$ROOT"); done
+[ -f "$ROOT/eigs.json" ] || ROOT=$APP
+PROG=$APP/$(basename "$PROG")
 
 WORK=$(mktemp -d)
 XPID=
@@ -55,15 +62,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The program resolves its files beside itself, and the wrapper must be beside
-# it too. A directory of links gives both without touching the project.
+# The program finds its files from the root, and so must the wrapper. A
+# directory of links to the root (its eigs.json among them) gives both, and
+# keeps new files the program writes there out of the project.
 mkdir "$WORK/app" "$WORK/shots"
 shopt -s dotglob nullglob
-for f in "$APP"/*; do ln -s "$f" "$WORK/app/"; done
+for f in "$ROOT"/*; do ln -s "$f" "$WORK/app/"; done
 shopt -u dotglob nullglob
 if [ -n "$TAPE" ]; then cp "$TAPE" "$WORK/tape"; else printf '1 shot\n2 quit\n' >"$WORK/tape"; fi
 printf 'load_file of "%s"\nseed_random of %s\nGFX_DRIVE.all is %s\ngfx_drive_tape of (read_text of "%s")\nload_file of "%s"\n' \
-    "$HERE/gfx_drive.eigs" "$SEED" "$ALL" "$WORK/tape" "$(basename "$PROG")" >"$WORK/app/.gfx_drive_main.eigs"
+    "$HERE/gfx_drive.eigs" "$SEED" "$ALL" "$WORK/tape" "${PROG#"${ROOT%/}/"}" >"$WORK/app/.gfx_drive_main.eigs"
 
 mkfifo "$WORK/display"
 Xvfb -displayfd 3 -screen 0 "${SIZE}x24" -nolisten tcp 3>"$WORK/display" >"$WORK/xvfb.log" 2>&1 &
