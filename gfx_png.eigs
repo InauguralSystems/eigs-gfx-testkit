@@ -1,0 +1,365 @@
+# gfx_png — write a PNG, transparency included, from a script. No window.
+#
+#     load_file of "gfx_png.eigs"
+#     png_write of ["dot.png", 2, 1, [255, 0, 0, 255,  0, 0, 0, 0]]
+#
+# The pixels are a list, buffer or byte_buffer of w * h * 4 whole numbers from
+# 0 to 255: red, green, blue, opacity, row by row from the top left.
+# gfx_image_load reads the file back. This is how a script makes a glow, a
+# sprite or a texture: a gfx_image_capture is always opaque (EigenScript#3231).
+#
+# Meant for development time: a 128 x 128 image takes about a tenth of a second.
+
+_png is {"crc": [], "len_code": [], "len_base": [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], "len_bits": [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0], "dist_base": [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], "dist_bits": [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]}
+
+define _png_reverse(v, n) as:
+    local out is 0
+    for i in range of n:
+        out is (out << 1) | ((v >> i) & 1)
+    return out
+
+define _png_tables() as:
+    if (len of _png.crc) > 0:
+        return null
+    for i in range of 256:
+        local c is i
+        for k in range of 8:
+            if (c & 1) == 1:
+                c is 0xEDB88320 ^ (c >> 1)
+            else:
+                c is c >> 1
+        append of [_png.crc, c]
+    # length 3..258 -> index into len_base
+    local k is 0
+    for n in range of 259:
+        if n >= 3:
+            loop while k < 28 and n >= _png.len_base[k + 1]:
+                k is k + 1
+        append of [_png.len_code, k]
+    return null
+
+define _png_be32(out, v) as:
+    append of [out, (v >> 24) & 255]
+    append of [out, (v >> 16) & 255]
+    append of [out, (v >> 8) & 255]
+    append of [out, v & 255]
+
+define _png_chunk(out, name, data) as:
+    _png_be32 of [out, len of data]
+    local crc is 0xFFFFFFFF
+    local table is _png.crc
+    for i in range of 4:
+        local b is ord of (char_at of [name, i])
+        append of [out, b]
+        crc is table[(crc ^ b) & 255] ^ (crc >> 8)
+    for b in data:
+        append of [out, b]
+        crc is table[(crc ^ b) & 255] ^ (crc >> 8)
+    _png_be32 of [out, crc ^ 0xFFFFFFFF]
+
+# Code lengths for a set of symbol counts: the shortest codes for the symbols
+# used most, none longer than `top` bits.
+define _png_lengths(counts, top) as:
+    local n is len of counts
+    local lengths is buffer of n
+    local scaled is [c for c in counts]
+    loop while true:
+        # leaves in order of use, then the classic two-queue merge
+        local order is []
+        for i in range of n:
+            if scaled[i] > 0:
+                append of [order, [scaled[i], i]]
+        if (len of order) == 0:
+            return lengths
+        if (len of order) == 1:
+            lengths[order[0][1]] is 1
+            return lengths
+        order is sort_by of [order, (p) => p[0]]
+        local m is len of order
+        local weight is [p[0] for p in order]
+        local parent is buffer of (2 * m)
+        local a is 0
+        local b is m
+        for k in range of (m - 1):
+            local total is 0
+            for side in range of 2:
+                local pick is 0
+                if a < m and (b >= (len of weight) or weight[a] <= weight[b]):
+                    pick is a
+                    a is a + 1
+                else:
+                    pick is b
+                    b is b + 1
+                total is total + weight[pick]
+                parent[pick] is m + k
+            append of [weight, total]
+        local depth is buffer of (2 * m)
+        local longest is 0
+        local q is 2 * m - 3
+        loop while q >= 0:
+            depth[q] is depth[parent[q]] + 1
+            if q < m:
+                longest is max of [longest, depth[q]]
+            q is q - 1
+        if longest <= top:
+            for k in range of m:
+                lengths[order[k][1]] is depth[k]
+            return lengths
+        # too long: flatten the counts a little and try again
+        for i in range of n:
+            if scaled[i] > 0:
+                scaled[i] is (scaled[i] >> 1) + 1
+
+# The codes that go with those lengths, bit-reversed because the stream is
+# read low bit first.
+define _png_codes(lengths) as:
+    local n is len of lengths
+    local how_many is buffer of 17
+    for i in range of n:
+        how_many[lengths[i]] is how_many[lengths[i]] + 1
+    how_many[0] is 0
+    local next is buffer of 17
+    local code is 0
+    for b in range of 16:
+        code is (code + (floor of how_many[b])) << 1
+        next[b + 1] is code
+    local out is []
+    for i in range of n:
+        local l is floor of lengths[i]
+        if l > 0:
+            append of [out, _png_reverse of [floor of next[l], l]]
+            next[l] is next[l] + 1
+        else:
+            append of [out, 0]
+    return out
+
+define _png_put(w, v, n) as:
+    w.acc is w.acc | (v << w.bits)
+    w.bits is w.bits + n
+    loop while w.bits >= 8:
+        append of [w.out, w.acc & 255]
+        w.acc is w.acc >> 8
+        w.bits is w.bits - 8
+
+# zlib stream: one block with its own Huffman codes; repeats are found by
+# looking at the last few places the same three bytes were seen.
+define _png_deflate(raw, n) as:
+    local len_code is _png.len_code
+    local len_base is _png.len_base
+    local len_bits is _png.len_bits
+    local dist_base is _png.dist_base
+    local dist_bits is _png.dist_bits
+    local seen is buffer of 32768
+    buf_fill of [seen, 0, 32768, 0 - 1]
+    local before is buffer of (n + 1)
+    # tokens: a byte as itself, a repeat as 256 + length | distance << 16
+    local tokens is []
+    local lit_count is buffer of 286
+    local dist_count is buffer of 30
+    local i is 0
+    loop while i < n:
+        local run is 0
+        local dist is 0
+        if i + 2 < n:
+            local h is ((raw[i] * 2039) ^ (raw[i + 1] * 257) ^ (raw[i + 2] * 31)) & 32767
+            local p is floor of seen[h]
+            before[i] is p
+            seen[h] is i
+            local top is min of [258, n - i]
+            local tries is 0
+            loop while p >= 0 and i - p <= 32768 and tries < 8:
+                if run == 0 or raw[p + run] == raw[i + run]:
+                    local k is 0
+                    loop while k < top and raw[p + k] == raw[i + k]:
+                        k is k + 1
+                    if k > run:
+                        run is k
+                        dist is i - p
+                    if run >= top:
+                        break
+                p is floor of before[p]
+                tries is tries + 1
+        if run >= 4 or (run == 3 and dist < 4096):
+            local lc is len_code[run]
+            lit_count[257 + lc] is lit_count[257 + lc] + 1
+            local dc is 29
+            loop while dist < dist_base[dc]:
+                dc is dc - 1
+            dist_count[dc] is dist_count[dc] + 1
+            append of [tokens, (256 + run) | (dist << 16)]
+            local j is i + 1
+            local stop is min of [i + run, n - 2]
+            loop while j < stop:
+                local h is ((raw[j] * 2039) ^ (raw[j + 1] * 257) ^ (raw[j + 2] * 31)) & 32767
+                before[j] is seen[h]
+                seen[h] is j
+                j is j + 1
+            i is i + run
+        else:
+            append of [tokens, raw[i]]
+            lit_count[raw[i]] is lit_count[raw[i]] + 1
+            i is i + 1
+    lit_count[256] is 1
+    local lit_len is _png_lengths of [[floor of c for c in lit_count], 15]
+    local dist_len is _png_lengths of [[floor of c for c in dist_count], 15]
+    local lit is _png_codes of lit_len
+    local far is _png_codes of dist_len
+    # the two length tables, run-length coded, with codes of their own
+    local all is []
+    for k in range of 286:
+        append of [all, floor of lit_len[k]]
+    for k in range of 30:
+        append of [all, floor of dist_len[k]]
+    local packed is []
+    local small is buffer of 19
+    local k is 0
+    loop while k < 316:
+        local v is all[k]
+        local same is 1
+        loop while k + same < 316 and all[k + same] == v:
+            same is same + 1
+        k is k + same
+        if v == 0:
+            loop while same >= 11:
+                local m is min of [138, same]
+                append of [packed, [18, m - 11, 7]]
+                same is same - m
+            if same >= 3:
+                append of [packed, [17, same - 3, 3]]
+                same is 0
+        elif same >= 4:
+            append of [packed, [v, 0, 0]]
+            same is same - 1
+            loop while same >= 3:
+                local m is min of [6, same]
+                append of [packed, [16, m - 3, 2]]
+                same is same - m
+        for q in range of same:
+            append of [packed, [v, 0, 0]]
+    for t in packed:
+        small[t[0]] is small[t[0]] + 1
+    local small_len is _png_lengths of [[floor of c for c in small], 7]
+    local small_code is _png_codes of small_len
+    local w is {"out": [0x78, 0x9C], "acc": 0, "bits": 0}
+    _png_put of [w, 1, 1]
+    _png_put of [w, 2, 2]
+    _png_put of [w, 29, 5]
+    _png_put of [w, 29, 5]
+    _png_put of [w, 15, 4]
+    for s in [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]:
+        _png_put of [w, floor of small_len[s], 3]
+    for t in packed:
+        _png_put of [w, small_code[t[0]], floor of small_len[t[0]]]
+        if t[2] > 0:
+            _png_put of [w, t[1], t[2]]
+    for t in tokens:
+        if t < 256:
+            _png_put of [w, lit[t], floor of lit_len[t]]
+        else:
+            local run is (t & 65535) - 256
+            local dist is t >> 16
+            local lc is len_code[run]
+            _png_put of [w, lit[257 + lc], floor of lit_len[257 + lc]]
+            if len_bits[lc] > 0:
+                _png_put of [w, run - len_base[lc], len_bits[lc]]
+            local dc is 29
+            loop while dist < dist_base[dc]:
+                dc is dc - 1
+            _png_put of [w, far[dc], floor of dist_len[dc]]
+            if dist_bits[dc] > 0:
+                _png_put of [w, dist - dist_base[dc], dist_bits[dc]]
+    _png_put of [w, lit[256], floor of lit_len[256]]
+    if w.bits > 0:
+        _png_put of [w, 0, 8 - w.bits]
+    # Adler-32 of the raw bytes
+    local s1 is 1
+    local s2 is 0
+    for q in range of n:
+        s1 is s1 + raw[q]
+        s2 is s2 + s1
+        if (q & 1023) == 1023:
+            s1 is s1 % 65521
+            s2 is s2 % 65521
+    _png_be32 of [w.out, ((s2 % 65521) << 16) | (s1 % 65521)]
+    return w.out
+
+# Each row is stored as the difference from a prediction. Try the four useful
+# predictions and keep the one with the smallest differences.
+define _png_filter(w, h, rgba) as:
+    local stride is w * 4
+    local raw is byte_buffer of (h * (stride + 1))
+    local at_i is 0
+    local rows is [byte_buffer of stride, byte_buffer of stride, byte_buffer of stride, byte_buffer of stride]
+    for y in range of h:
+        local base is y * stride
+        local cost is [0, 0, 0, 0]
+        local r1 is rows[1]
+        local r2 is rows[2]
+        local r3 is rows[3]
+        local c1 is 0
+        local c2 is 0
+        local c3 is 0
+        for x in range of stride:
+            local v is rgba[base + x]
+            local a is 0
+            local b is 0
+            local c is 0
+            if x >= 4:
+                a is rgba[base + x - 4]
+            if y > 0:
+                b is rgba[base + x - stride]
+                if x >= 4:
+                    c is rgba[base + x - stride - 4]
+            local q is a + b - c
+            local pa is abs of (q - a)
+            local pb is abs of (q - b)
+            local pc is abs of (q - c)
+            local pred is c
+            if pa <= pb and pa <= pc:
+                pred is a
+            elif pb <= pc:
+                pred is b
+            local d is (v - a) & 255
+            r1[x] is d
+            c1 is c1 + (min of [d, 256 - d])
+            d is (v - b) & 255
+            r2[x] is d
+            c2 is c2 + (min of [d, 256 - d])
+            d is (v - pred) & 255
+            r3[x] is d
+            c3 is c3 + (min of [d, 256 - d])
+        local kind is 1
+        local best is rows[1]
+        if c2 <= c1 and c2 <= c3:
+            kind is 2
+            best is rows[2]
+        elif c3 < c1:
+            kind is 4
+            best is rows[3]
+        raw[at_i] is kind
+        for x in range of stride:
+            raw[at_i + 1 + x] is best[x]
+        at_i is at_i + stride + 1
+    return raw
+
+define png_bytes(w, h, rgba) as:
+    if (len of rgba) != w * h * 4:
+        throw of {"kind": "value", "message": f"png: {w} x {h} pixels need {w * h * 4} bytes, got {len of rgba}"}
+    _png_tables of null
+    local px is byte_buffer of (w * h * 4)
+    for i in range of (w * h * 4):
+        px[i] is rgba[i]
+    local out is [137, 80, 78, 71, 13, 10, 26, 10]
+    local head is []
+    _png_be32 of [head, w]
+    _png_be32 of [head, h]
+    for b in [8, 6, 0, 0, 0]:
+        append of [head, b]
+    _png_chunk of [out, "IHDR", head]
+    local raw is _png_filter of [w, h, px]
+    _png_chunk of [out, "IDAT", _png_deflate of [raw, len of raw]]
+    _png_chunk of [out, "IEND", []]
+    return out
+
+define png_write(path, w, h, rgba) as:
+    return write_bytes of [path, png_bytes of [w, h, rgba]]

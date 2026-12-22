@@ -1,0 +1,79 @@
+# gfx_paint against figures worked out by hand: painted areas, mixed colours,
+# and the same drawing at two sizes.
+
+load_file of "../gfx_paint.eigs"
+
+failures is {"n": 0}
+PI_ is 3.141592653589793
+
+define near(label, got, want, slack) as:
+    if (abs of (got - want)) <= slack:
+        print of ("ok   " + label)
+    else:
+        print of f"FAIL {label}: got {got}, want {want} +- {slack}"
+        failures.n is failures.n + 1
+
+# area of a shape in square units: opacity summed over the canvas
+define area(d_of, r) as:
+    local c is canvas_new of [floor of (r * 5), floor of (r * 5), r * 2.5, r * 2.5, r]
+    lay_shape of [c, d_of of c, [255, 255, 255], 1.0]
+    return (sum of c.a) / (r * r)
+
+for r in [20, 45]:
+    near of [f"a disc at {r} px", area of [(c) => d_disc of [c, 0.2, -0.1, 1.0], r], PI_, 0.03]
+    near of [f"an oval at {r} px", area of [(c) => d_oval of [c, 0.0, 0.1, 1.5, 0.6, 0.7], r], PI_ * 0.9, 0.04]
+    near of [f"a limb at {r} px", area of [(c) => d_limb of [c, -1.0, 0.0, 0.3, 1.0, 0.5, 0.3], r], PI_ * 0.09 + 0.6 * (sqrt of 4.25), 0.04]
+    near of [f"a triangle at {r} px", area of [(c) => d_facet of [c, [[-1.0, 1.0], [0.0, -1.0], [1.0, 1.0]]], r], 2.0, 0.06]
+    near of [f"a ring at {r} px", area of [(c) => d_shell of [d_disc of [c, 0.0, 0.0, 1.0], 0.1], r], 2.0 * PI_ * 0.2, 0.03]
+    near of [f"a bite out of a disc at {r} px", area of [(c) => d_cut of [d_disc of [c, 0.0, 0.0, 1.0], d_disc of [c, 0.0, 0.0, 0.5]], r], PI_ * 0.75, 0.04]
+    near of [f"two discs apart at {r} px", area of [(c) => d_join of [d_disc of [c, -1.0, 0.0, 0.5], d_disc of [c, 1.0, 0.0, 0.5]], r], PI_ * 0.5, 0.04]
+
+# a rounded seam adds, and only near the seam
+define seam(c) as:
+    return d_melt of [d_disc of [c, -0.6, 0.0, 0.7], d_disc of [c, 0.6, 0.0, 0.7], 0.4]
+define plain(c) as:
+    return d_join of [d_disc of [c, -0.6, 0.0, 0.7], d_disc of [c, 0.6, 0.0, 0.7]]
+near of ["a melted seam adds a little", (area of [seam, 30]) - (area of [plain, 30]), 0.09, 0.07]
+near of ["melting shapes that are apart changes nothing", (area of [(c) => d_melt of [d_disc of [c, -1.2, 0.0, 0.4], d_disc of [c, 1.2, 0.0, 0.4], 0.3], 30]) - (PI_ * 0.32), 0.0, 0.03]
+
+# one pixel, colours by hand
+define pixel() as:
+    return canvas_new of [1, 1, 0.5, 0.5, 1]
+define full(c, v) as:
+    return multiply of [v_one of c, v]
+c is pixel of null
+lay of [c, full of [c, 0.5], [200, 100, 0]]
+b is canvas_bytes of c
+near of ["half a coat keeps its colour", b[0] * 1000 + b[1], 200100, 0]
+near of ["half a coat is half opaque", b[3], 128, 0]
+lay of [c, full of [c, 0.5], [0, 100, 200]]
+b is canvas_bytes of c
+# red (0.5*0.5*200)/0.75, blue (0.5*200)/0.75
+near of ["a second coat: red", b[0], 67, 1]
+near of ["a second coat: green", b[1], 100, 1]
+near of ["a second coat: blue", b[2], 133, 1]
+near of ["a second coat: opacity", b[3], 191, 0]
+wipe of [c, full of [c, 1.0]]
+b is canvas_bytes of c
+near of ["wiped clean", b[0] + b[1] + b[2] + b[3], 0, 0]
+c is pixel of null
+lay_blend of [c, full of [c, 1.0], [0, 0, 0], [200, 100, 40], full of [c, 0.25]]
+b is canvas_bytes of c
+near of ["a quarter of the way between two colours", b[0] * 1000000 + b[1] * 1000 + b[2], 50025010, 0]
+lit of [c, full of [c, 5.0], [255, 0, 0]]
+b is canvas_bytes of c
+near of ["light stops at full", b[0], 255, 0]
+
+# light falls from 1 at the edge to 0 at its reach
+c is canvas_new of [3, 1, 0, 0.5, 1]
+d is buf_from_list of [0.0, 0.5, 2.0]
+h is halo of [d, 1.0]
+near of ["light at the edge", h[0], 1.0, 1.0e-12]
+near of ["light half way", h[1], 0.125, 1.0e-12]
+near of ["light out of reach", h[2], 0.0, 1.0e-12]
+
+if failures.n == 0:
+    print of "gfx_paint: all passed"
+else:
+    print of f"gfx_paint: {failures.n} FAILED"
+    exit of 1

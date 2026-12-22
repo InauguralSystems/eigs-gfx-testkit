@@ -1,0 +1,183 @@
+# gfx_paint — soft shapes on a transparent canvas. No window.
+#
+# For baking sprites. An image costs the runtime under 1 us to draw at any size
+# and angle, a filled polygon about 1 us for every pixel row, so a creature
+# painted once and drawn as an image is far cheaper than one built from shapes
+# every frame, and it can have smooth edges, glows and shading.
+#
+#     load_file of "gfx_png.eigs"
+#     load_file of "gfx_paint.eigs"
+#     c is canvas_new of [64, 64, 32, 32, 20]        # origin in the middle, 20 px to a unit
+#     ball is d_disc of [c, 0.0, 0.0, 1.0]
+#     lay of [c, multiply of [halo of [ball, 0.5], 0.4], [90, 255, 220]]
+#     lay_shape of [c, ball, [20, 120, 130], 0.9]
+#     lay_shape of [c, d_shell of [ball, 0.05], [190, 255, 240], 1.0]
+#     png_write of ["ball.png", c.w, c.h, canvas_bytes of c]
+#
+# Distances are in units of `r` pixels, so one drawing works at any size. A
+# shape is a buffer with the signed distance from every pixel to its edge,
+# negative inside. d_* functions make shapes, lay_* functions put colour down.
+# Whole-buffer builtins do the arithmetic: a 128 x 128 sprite with dozens of
+# shapes takes tens of milliseconds.
+#
+# The names are short because a baking script uses hundreds of them. Load this
+# into a script of its own, not into a program that has names like these.
+
+define canvas_new(w, h, ox, oy, r) as:
+    local n is w * h
+    local c is {"w": w, "h": h, "n": n, "r": r * 1.0, "x": buffer of n, "y": buffer of n, "red": buffer of n, "green": buffer of n, "blue": buffer of n, "a": buffer of n}
+    local xs is c.x
+    local ys is c.y
+    local i is 0
+    for y in range of h:
+        local v is (y + 0.5 - oy) / r
+        for x in range of w:
+            xs[i] is (x + 0.5 - ox) / r
+            ys[i] is v
+            i is i + 1
+    return c
+
+# ---- arithmetic on whole buffers ----
+define v_abs(a) as:
+    return add of [relu of a, relu of (multiply of [a, -1.0])]
+define v_01(a) as:
+    return subtract of [relu of a, relu of (add of [a, -1.0])]
+define v_min(a, b) as:
+    return subtract of [a, relu of (subtract of [a, b])]
+define v_max(a, b) as:
+    return add of [a, relu of (subtract of [b, a])]
+define v_len(a, b) as:
+    return sqrt of (add of [multiply of [a, a], multiply of [b, b]])
+define v_mix(a, b, t) as:
+    return add of [a, multiply of [subtract of [b, a], t]]
+# 0 below lo, 1 above hi, smooth between
+define v_step(lo, hi, a) as:
+    local t is v_01 of (multiply of [add of [a, 0.0 - lo], 1.0 / (hi - lo)])
+    return multiply of [multiply of [t, t], add of [multiply of [t, -2.0], 3.0]]
+define v_one(c) as:
+    local b is buffer of c.n
+    buf_fill of [b, 0, c.n, 1.0]
+    return b
+
+# ---- shapes: distance to the edge, negative inside ----
+define d_disc(c, cx, cy, rad) as:
+    return add of [v_len of [add of [c.x, 0.0 - cx], add of [c.y, 0.0 - cy]], 0.0 - rad]
+
+define d_oval(c, cx, cy, rx, ry, turn) as:
+    local dx is add of [c.x, 0.0 - cx]
+    local dy is add of [c.y, 0.0 - cy]
+    local ct is cos of turn
+    local st is sin of turn
+    local u is add of [multiply of [dx, ct], multiply of [dy, st]]
+    local v is subtract of [multiply of [dy, ct], multiply of [dx, st]]
+    local k0 is v_len of [multiply of [u, 1.0 / rx], multiply of [v, 1.0 / ry]]
+    local k1 is v_len of [multiply of [u, 1.0 / (rx * rx)], multiply of [v, 1.0 / (ry * ry)]]
+    return divide of [multiply of [k0, add of [k0, -1.0]], add of [k1, 1.0e-9]]
+
+# a limb from one point to another, thick at one end and thin at the other
+define d_limb(c, x0, y0, r0, x1, y1, r1) as:
+    local bx is x1 - x0
+    local by is y1 - y0
+    local px is add of [c.x, 0.0 - x0]
+    local py is add of [c.y, 0.0 - y0]
+    local t is v_01 of (multiply of [add of [multiply of [px, bx], multiply of [py, by]], 1.0 / (bx * bx + by * by + 1.0e-9)])
+    local d is v_len of [subtract of [px, multiply of [t, bx]], subtract of [py, multiply of [t, by]]]
+    return subtract of [d, add of [multiply of [t, r1 - r0], r0]]
+
+# a convex shape from its corners, clockwise on screen
+define d_facet(c, pts) as:
+    local out is null
+    local n is len of pts
+    for i in range of n:
+        local a is pts[i]
+        local b is pts[(i + 1) % n]
+        local ex is b[0] - a[0]
+        local ey is b[1] - a[1]
+        local l is sqrt of (ex * ex + ey * ey)
+        local d is add of [multiply of [c.x, ey / l], multiply of [c.y, 0.0 - ex / l]]
+        d is add of [d, (a[1] * ex - a[0] * ey) / l]
+        if out == null:
+            out is d
+        else:
+            out is v_max of [out, d]
+    return out
+
+define d_join(a, b) as:
+    return v_min of [a, b]
+define d_cut(a, b) as:
+    return v_max of [a, multiply of [b, -1.0]]
+# join two shapes with a rounded seam of size k
+define d_melt(a, b, k) as:
+    local h is multiply of [relu of (subtract of [k, v_abs of (subtract of [a, b])]), 1.0 / k]
+    return subtract of [v_min of [a, b], multiply of [multiply of [h, h], k * 0.25]]
+define d_shell(d, t) as:
+    return add of [v_abs of d, 0.0 - t]
+
+# ---- laying colour down ----
+# How much of each pixel a shape covers. The edge is a little wider than one
+# pixel, because the runtime turns images without smoothing them.
+EDGE_PX is 1.5
+define cover(c, d) as:
+    return v_01 of (add of [multiply of [d, 0.0 - c.r / EDGE_PX], 0.5])
+
+# put colour over what is there; `amount` is a 0..1 buffer
+define lay(c, amount, colour) as:
+    local keep is subtract of [1.0, amount]
+    c.red is add of [multiply of [c.red, keep], multiply of [amount, colour[0] / 255.0]]
+    c.green is add of [multiply of [c.green, keep], multiply of [amount, colour[1] / 255.0]]
+    c.blue is add of [multiply of [c.blue, keep], multiply of [amount, colour[2] / 255.0]]
+    c.a is add of [multiply of [c.a, keep], amount]
+
+define lay_shape(c, d, colour, alpha) as:
+    lay of [c, multiply of [cover of [c, d], alpha], colour]
+
+# colour running from one to another as t goes 0 to 1
+define lay_blend(c, amount, from_colour, to_colour, t) as:
+    local keep is subtract of [1.0, amount]
+    for k in [["red", 0], ["green", 1], ["blue", 2]]:
+        local v is add of [multiply of [t, (to_colour[k[1]] - from_colour[k[1]]) / 255.0], from_colour[k[1]] / 255.0]
+        c[k[0]] is add of [multiply of [c[k[0]], keep], multiply of [amount, v]]
+    c.a is add of [multiply of [c.a, keep], amount]
+
+# brighten only what is already there
+define lit(c, amount, colour) as:
+    local m is multiply of [amount, c.a]
+    c.red is v_min of [add of [c.red, multiply of [m, colour[0] / 255.0]], c.a]
+    c.green is v_min of [add of [c.green, multiply of [m, colour[1] / 255.0]], c.a]
+    c.blue is v_min of [add of [c.blue, multiply of [m, colour[2] / 255.0]], c.a]
+
+# erase: `amount` 1 clears
+define wipe(c, amount) as:
+    local keep is subtract of [1.0, amount]
+    for k in ["red", "green", "blue", "a"]:
+        c[k] is multiply of [c[k], keep]
+
+# light that falls off from an edge: 1 at the edge, 0 at `reach` away
+define halo(d, reach) as:
+    local t is v_01 of (subtract of [1.0, multiply of [relu of d, 1.0 / reach]])
+    return multiply of [multiply of [t, t], t]
+
+# the canvas as bytes, red green blue opacity, ready for png_write
+define canvas_bytes(c) as:
+    local out is byte_buffer of (c.n * 4)
+    local red is c.red
+    local green is c.green
+    local blue is c.blue
+    local alpha is c.a
+    local k is 0
+    for i in range of c.n:
+        local a is alpha[i]
+        if a > 0.002:
+            out[k] is floor of (min of [255, max of [0, red[i] / a * 255.0 + 0.5]])
+            out[k + 1] is floor of (min of [255, max of [0, green[i] / a * 255.0 + 0.5]])
+            out[k + 2] is floor of (min of [255, max of [0, blue[i] / a * 255.0 + 0.5]])
+            out[k + 3] is floor of (min of [255, a * 255.0 + 0.5])
+        k is k + 4
+    return out
+
+# a shadowed ball: the workhorse for nuclei and organelles
+define lay_ball(c, cx, cy, rx, ry, turn, dark, bright, alpha) as:
+    local d is d_oval of [c, cx, cy, rx, ry, turn]
+    local glint is d_disc of [c, cx - rx * 0.3, cy - ry * 0.35, 0.0]
+    local t is subtract of [1.0, v_step of [0.0, (max of [rx, ry]) * 1.25, glint]]
+    lay_blend of [c, multiply of [cover of [c, d], alpha], dark, bright, t]

@@ -1,0 +1,122 @@
+# gfx_cost — what a frame costs to draw, counted instead of timed.
+#
+# Give it the calls of one frame and the window size:
+#
+#     load_file of "gfx_testkit.eigs"
+#     load_file of "gfx_cost.eigs"
+#     gfx_testkit_record of true
+#     draw_my_screen of null
+#     c is gfx_cost of [gfx_testkit_log of [], 800, 600]
+#     print of f"{c.calls} calls, {c.rows} polygon rows, {c.screens} screens painted"
+#     gfx_cost_expect of [gfx_testkit_log of [], 800, 600, {"calls": 400, "rows": 600, "screens": 12}]
+#
+# A time changes with the machine and with what else runs on it, so a test
+# cannot hold a frame to one. These counts are the same everywhere:
+#
+#   calls    draw calls: what the script and the runtime do for each shape.
+#   rows     pixel rows filled by gfx_polygon. The runtime works out every row
+#            of every edge exactly and sends it as two triangles, so a polygon
+#            costs by its height, hardly by its number of points: about 1 us a
+#            row where a circle costs 0.2 and a whole image 0.6 (v0.49.0 on a
+#            2.3 GHz Xeon; EigenScript#3233).
+#   screens  area painted, in windowfuls: what the graphics chip has to fill.
+#            Parts outside the window are not counted.
+#
+# It is pure: any recorder that can produce [kind, args] pairs can use it.
+
+# How much of a box lies inside the window, in pixels.
+define _gfxcost_inside(x, y, w, h, win_w, win_h) as:
+    local iw is (min of [x + w, win_w]) - (max of [x, 0])
+    local ih is (min of [y + h, win_h]) - (max of [y, 0])
+    if iw <= 0 or ih <= 0:
+        return 0.0
+    return iw * ih * 1.0
+
+# [rows, pixels] of a filled polygon.
+define _gfxcost_polygon(pts, win_w, win_h) as:
+    local n is len of pts
+    if n < 3:
+        return [0, 0.0]
+    local top is pts[0][1]
+    local bottom is top
+    local left is pts[0][0]
+    local right is left
+    local twice is 0.0
+    local a is pts[n - 1]
+    for b in pts:
+        top is min of [top, b[1]]
+        bottom is max of [bottom, b[1]]
+        left is min of [left, b[0]]
+        right is max of [right, b[0]]
+        twice is twice + a[0] * b[1] - b[0] * a[1]
+        a is b
+    if right <= left or bottom <= top:
+        return [0, 0.0]
+    local rows is max of [0, (min of [round of bottom, win_h]) - (max of [round of top, 0])]
+    # the share of the shape's box that is in the window stands for the shape's
+    local share is (_gfxcost_inside of [left, top, right - left, bottom - top, win_w, win_h]) / ((right - left) * (bottom - top))
+    return [rows, (abs of twice) * 0.5 * share]
+
+define gfx_cost(ops, win_w, win_h) as:
+    local out is {"calls": 0, "rows": 0, "screens": 0.0, "kinds": {}}
+    for op in ops:
+        local kind is op[0]
+        local a is op[1]
+        local rows is 0
+        local pixels is 0.0
+        if kind == "clear":
+            pixels is win_w * win_h * 1.0
+        elif kind == "rect" or kind == "rrect":
+            pixels is _gfxcost_inside of [a[0], a[1], a[2], a[3], win_w, win_h]
+        elif kind == "image_draw" or kind == "image":
+            pixels is _gfxcost_inside of [a[1], a[2], a[3], a[4], win_w, win_h]
+        elif kind == "circle":
+            pixels is 0.7853981633974483 * (_gfxcost_inside of [a[0] - a[2], a[1] - a[2], a[2] * 2, a[2] * 2, win_w, win_h])
+        elif kind == "polygon":
+            local p is _gfxcost_polygon of [a[0], win_w, win_h]
+            rows is p[0]
+            pixels is p[1]
+        elif kind == "line":
+            pixels is 1.0 + (max of [abs of (a[2] - a[0]), abs of (a[3] - a[1])])
+        elif kind == "point":
+            pixels is 1.0
+        elif kind == "text":
+            # a third of a letter's box is ink
+            local face is 1
+            if (len of a) > 6:
+                face is a[6]
+            pixels is (gfx_text_width of [a[2], face]) * (gfx_text_height of face) / 3.0
+        if not (has_key of [out.kinds, kind]):
+            dict_set of [out.kinds, kind, {"calls": 0, "rows": 0, "screens": 0.0}]
+        local k is out.kinds[kind]
+        for t in [out, k]:
+            t.calls is t.calls + 1
+            t.rows is t.rows + rows
+            t.screens is t.screens + pixels / (win_w * win_h)
+    return out
+
+define _gfxcost_say(v) as:
+    local two is (round of (v * 100)) / 100
+    if two == (floor of two):
+        return f"{floor of two}"
+    return f"{two}"
+
+# Loud form, for a test: throws when a count is over its limit, and says which
+# kind of call has the largest share of it. Leave a limit out to not check it.
+define gfx_cost_expect(ops, win_w, win_h, limits) as:
+    local c is gfx_cost of [ops, win_w, win_h]
+    local over is []
+    for name in ["calls", "rows", "screens"]:
+        local top is limits[name]
+        if top != null and c[name] > top:
+            local worst is ""
+            for kind in (keys of c.kinds):
+                if worst == "" or c.kinds[kind][name] > c.kinds[worst][name]:
+                    worst is kind
+            append of [over, f"{name}: {_gfxcost_say of c[name]}, limit {top} (most of it {worst}: {_gfxcost_say of c.kinds[worst][name]})"]
+    for name in (keys of limits):
+        if not (has_key of [c, name]) or name == "kinds":
+            throw of {"kind": "value", "message": f"gfx_cost: no count is called '{name}'"}
+    if (len of over) > 0:
+        throw of f"gfx_cost: {join of [over, "; "]}"
+    return c

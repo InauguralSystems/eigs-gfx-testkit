@@ -45,6 +45,12 @@ jobs:
         run: |
           "$EIGENSCRIPT" tests/test_gfx_layout.eigs
 
+      - name: Frame cost, painter and PNG writer
+        run: |
+          "$EIGENSCRIPT" tests/test_gfx_cost.eigs
+          "$EIGENSCRIPT" tests/test_gfx_paint.eigs
+          bash tests/test_gfx_png.sh
+
       - name: Frame tool
         run: bash tests/test_frames.sh
 

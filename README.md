@@ -7,6 +7,8 @@ programs that draw.
 |---|---|---|
 | test UI code and count or inspect its draw calls | `gfx_testkit.eigs`, headless `gfx_*` stubs | no |
 | find text that leaves the screen, overlaps or is cut off | `gfx_layout.eigs` | no |
+| stop a change from making frames expensive | `gfx_cost.eigs` | no |
+| paint sprites, glows and textures from a script | `gfx_paint.eigs`, `gfx_png.eigs` | no |
 | play a real program from a script and keep pictures of it | `tools/drive.sh` | no (a virtual one) |
 | convert, tile, compare and measure those pictures | `tools/frames.py` | no |
 
@@ -50,6 +52,48 @@ into other text, or is half covered by a box drawn later. Run it for each
 screen at each window size you support. `gfx_layout_expect` takes the same
 arguments and throws instead. It works on any list of `[kind, args]` pairs,
 so a program with its own recorder can use it without the stubs.
+
+## Hold a frame to a budget
+
+```eigenscript
+load_file of "gfx_testkit.eigs"
+load_file of "gfx_cost.eigs"
+gfx_testkit_record of true
+draw_my_screen of null
+gfx_cost_expect of [gfx_testkit_log of [], 800, 600, {"calls": 400, "rows": 600, "screens": 12}]
+```
+
+```
+gfx_cost: rows: 1843, limit 600 (most of it polygon: 1843)
+```
+
+A time changes with the machine; these counts do not, so a test can hold them.
+`calls` is draw calls, `rows` is pixel rows filled by `gfx_polygon`, and
+`screens` is the area painted, in windowfuls. Rows are counted because a
+polygon costs by its height: on v0.49.0 one 80 rows high takes about 80 us
+where a circle takes 14 and an image under 1
+([EigenScript#3233](https://github.com/InauguralSystems/EigenScript/issues/3233)).
+`gfx_cost` returns the counts, in total and by kind of call.
+
+## Paint sprites from a script
+
+```eigenscript
+load_file of "gfx_png.eigs"
+load_file of "gfx_paint.eigs"
+c is canvas_new of [64, 64, 32, 32, 20]        # origin in the middle, 20 px to a unit
+ball is d_disc of [c, 0.0, 0.0, 1.0]
+lay of [c, multiply of [halo of [ball, 0.5], 0.4], [90, 255, 220]]
+lay_shape of [c, ball, [20, 120, 130], 0.9]
+lay_shape of [c, d_shell of [ball, 0.05], [190, 255, 240], 1.0]
+png_write of ["ball.png", c.w, c.h, canvas_bytes of c]
+```
+
+Smooth edges, glows, gradients and transparency, with no window and no other
+program. Shapes are discs, ovals, tapering limbs and convex facets, which can
+be joined, cut, melted together or hollowed; the comments in `gfx_paint.eigs`
+list them. `png_write` takes any `w * h * 4` bytes, so it works without the
+painter too. Bake at development time and commit the pictures; the game then
+draws each one with a single `gfx_image_draw`.
 
 ## Play a program and keep pictures
 
@@ -186,10 +230,13 @@ eigenscript tests/test_gfx_testkit.eigs   # unit tests, every stub
 bash tests/test_smoke.sh                  # consumer-shaped: eigs_modules + real lib/ui.eigs
 bash tests/coverage.sh                    # every gfx_* builtin the runtime has is stubbed
 eigenscript tests/test_gfx_layout.eigs    # each layout rule, broken and kept
+eigenscript tests/test_gfx_cost.eigs      # counts against figures worked out by hand
+eigenscript tests/test_gfx_paint.eigs     # areas and mixed colours, the same way
+bash tests/test_gfx_png.sh                # 40 pictures read back by Python's own decoder
 bash tests/test_frames.sh                 # frames.py on pictures checked by hand
 bash tests/test_drive.sh                  # drive.sh end to end (needs Xvfb and SDL2)
 bash tests/plant_drop.sh                  # each stub planted to drop its call; tests must go red
-bash tests/plant_tools.sh                 # 20 faults planted in the tools; tests must go red
+bash tests/plant_tools.sh                 # faults planted in the tools; tests must go red
 bash tools/check_tmp_eigs_json.sh         # TMP plants mention eigs.json (EigenScript #1106)
 ```
 

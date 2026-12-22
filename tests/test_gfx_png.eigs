@@ -1,0 +1,84 @@
+# Writes pictures of many kinds, each beside its raw bytes, into the folder
+# given. tests/test_gfx_png.sh reads them back with Python's own decoder.
+
+load_file of "../gfx_png.eigs"
+
+argv is args of null
+dir is argv[0]
+rounds is num of argv[1]
+seed_random of 11
+
+define keep(name, w, h, f) as:
+    local px is byte_buffer of (w * h * 4)
+    for i in range of (w * h * 4):
+        px[i] is f of [i % (w * 4) >> 2, floor of (i / (w * 4)), i & 3]
+    write_bytes of [f"{dir}/{name}.{w}x{h}.raw", px]
+    png_write of [f"{dir}/{name}.{w}x{h}.png", w, h, px]
+
+define ball(x, y, c) as:
+    local d is sqrt of ((x - 40) * (x - 40) + (y - 40) * (y - 40))
+    if c == 3:
+        return floor of (max of [0, min of [255, 255 * (1.5 - d / 26.0)]])
+    return [40, 220, 200][c]
+define noise(x, y, c) as:
+    return random_int of [0, 255]
+define flat(x, y, c) as:
+    return 7
+define ramp(x, y, c) as:
+    return (x * 3 + y * 5 + c * 64) % 256
+# one value far more common than the rest: long code lengths
+define lopsided(x, y, c) as:
+    if (random_int of [0, 40]) > 0:
+        return 0
+    return floor of (255 * (pow of [random of null, 6.0]))
+# the same tile again and again, further apart than a short distance code reaches
+tile is [random_int of [0, 255] for i in range of 9000]
+define far_apart(x, y, c) as:
+    return tile[(y * 520 + x * 4 + c) % 9000]
+
+keep of ["ball", 80, 80, ball]
+keep of ["noise", 40, 30, noise]
+keep of ["flat", 300, 60, flat]
+keep of ["flat", 1, 1, flat]
+keep of ["noise", 1, 50, noise]
+keep of ["noise", 50, 1, noise]
+keep of ["ramp", 77, 61, ramp]
+keep of ["lopsided", 150, 90, lopsided]
+keep of ["far_apart", 130, 70, far_apart]
+for k in range of rounds:
+    keep of [f"some{k}", random_int of [1, 40], random_int of [1, 40], [noise, ramp, lopsided, ball][random_int of [0, 3]]]
+
+# plain lists work too, and a wrong count is refused
+png_write of [f"{dir}/list.2x1.png", 2, 1, [255, 0, 0, 255, 0, 9, 8, 7]]
+write_bytes of [f"{dir}/list.2x1.raw", [255, 0, 0, 255, 0, 9, 8, 7]]
+said is "nothing"
+try:
+    png_write of [f"{dir}/never.png", 2, 2, [1, 2, 3]]
+catch e:
+    said is e.message
+if not (contains of [said, "2 x 2 pixels need 16 bytes, got 3"]):
+    print of f"FAIL a wrong count of bytes is refused: {said}"
+    exit of 1
+else:
+    print of "ok   a wrong count of bytes is refused"
+
+# Counts that grow like Fibonacci numbers ask for the longest codes there are.
+# None may be longer than the format allows, and together they must fill the
+# code space exactly.
+fib is [1, 1]
+for k in range of 26:
+    append of [fib, fib[k] + fib[k + 1]]
+for top in [15, 7]:
+    used is fib
+    if top == 7:
+        used is fib[:19]
+    lengths is _png_lengths of [used, top]
+    longest is 0
+    space is 0.0
+    for l in lengths:
+        longest is max of [longest, l]
+        space is space + (pow of [0.5, l])
+    if longest > top or (abs of (space - 1.0)) > 1.0e-12:
+        print of f"FAIL codes of at most {top} bits: longest {longest}, space filled {space}"
+        exit of 1
+    print of f"ok   codes of at most {top} bits"
