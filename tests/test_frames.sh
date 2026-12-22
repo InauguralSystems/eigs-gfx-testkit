@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # tools/frames.py against pictures small enough to check by hand.
-# usage: test_frames.sh [kit directory]
 set -uo pipefail
 cd "$(dirname "$0")/.."
-KIT=$(cd "${1:-.}" && pwd)
-python3 - "$KIT/tools" <<'PY'
+python3 - "$PWD/tools" <<'PY'
 import contextlib
 import io
 import os

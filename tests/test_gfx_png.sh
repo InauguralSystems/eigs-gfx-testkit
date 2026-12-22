@@ -5,11 +5,10 @@
 # #1106).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-KIT=${1:-$PWD}
 EIGENSCRIPT=$(command -v "${EIGENSCRIPT:-eigenscript}") || { echo "FAIL no EigenScript binary; set EIGENSCRIPT"; exit 2; }
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-(cd "$KIT/tests" && "$EIGENSCRIPT" test_gfx_png.eigs "$T" 30) || { echo "FAIL the writer stopped"; exit 1; }
+(cd tests && "$EIGENSCRIPT" test_gfx_png.eigs "$T" 30) || { echo "FAIL the writer stopped"; exit 1; }
 python3 - "$T" <<'PY' && echo "gfx_png: all passed"
 import glob, os, struct, sys, zlib
 

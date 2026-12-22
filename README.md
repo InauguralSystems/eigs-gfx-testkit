@@ -11,6 +11,8 @@ programs that draw.
 | paint sprites, glows and textures from a script | `gfx_paint.eigs`, `gfx_png.eigs` | no |
 | play a real program from a script and keep pictures of it | `tools/drive.sh` | no (a virtual one) |
 | convert, tile, compare and measure those pictures | `tools/frames.py` | no |
+| learn whether a test can fail at all | `tools/plant.py` | no |
+| run what CI will run, before the push | `tools/ci_steps.py` | no |
 
 ## Headless stubs
 
@@ -137,6 +139,47 @@ tools/frames.py stats pictures/01-menu.png
 `EIGS_GFX_DUMP` (EigenScript v0.49.0 or later); `frames.py` needs only
 Python 3.
 
+## Ask whether a test can fail
+
+A test that has only ever passed has not shown that it would notice anything.
+`tools/plant.py` puts one fault at a time into a copy of a project, runs the
+test there and demands that it goes red. It works for any project in git and
+any test that a shell can start; nothing in it is about graphics.
+
+```python
+# tests/faults.py
+RED = "ASSERT FAIL"          # what a failed check prints, a regular expression
+STEP = '"$EIGENSCRIPT" tests/test_step.eigs'
+FAULTS = [                   # name, file, the text there, what takes its place, the test
+    ("gravity pulls up", "src/step.eigs", "vy is vy + g", "vy is vy - g", STEP),
+    ("walls let through", "src/step.eigs", "if x > w:", "if false:", STEP),
+]
+```
+
+```sh
+python3 tools/plant.py tests/faults.py                    # all of them, four at a time
+python3 tools/plant.py tests/faults.py "gravity pulls up" # just this one
+```
+
+Every test first runs without a fault, because one that is red already would
+"catch" everything. A fault is then `caught`, `MISSED`, or `BROKEN`: its text
+is no longer in the file exactly once, the test stopped without a failed
+check, or it ran out of time. A broken one says nothing about the test, so it
+has an exit code of its own (2; a missed one gives 1).
+
+## Run CI's steps before the push
+
+```sh
+python3 tools/ci_steps.py .github/workflows/test.yml test --skip build --skip install
+```
+
+runs the commands of that job on a clean export of the commit, from its root,
+with `bash -e`, and stops at the first that fails. Files that were never
+committed are not there, and it does not matter which folder you are in: the
+two things that make a local run green and CI red. The `runCmd` of
+`devcontainers/ci` counts as a command. What it cannot work out (`${{ }}`,
+other shells) it refuses, and a job in which nothing ran is not a pass.
+
 ## Consume
 
 ```sh
@@ -236,7 +279,9 @@ bash tests/test_gfx_png.sh                # 41 pictures read back by Python's ow
 bash tests/test_frames.sh                 # frames.py on pictures checked by hand
 bash tests/test_drive.sh                  # drive.sh end to end (needs Xvfb and SDL2)
 bash tests/plant_drop.sh                  # each stub planted to drop its call; tests must go red
-bash tests/plant_tools.sh                 # faults planted in the tools; tests must go red
+bash tests/test_plant.sh                  # plant.py on a small project that fools its test in every way
+bash tests/test_ci_steps.sh               # ci_steps.py on a workflow for every case
+python3 tools/plant.py tests/faults_tools.py  # faults planted in the tools; tests must go red
 bash tools/check_tmp_eigs_json.sh         # TMP plants mention eigs.json (EigenScript #1106)
 ```
 

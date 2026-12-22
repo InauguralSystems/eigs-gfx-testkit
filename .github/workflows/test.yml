@@ -63,8 +63,13 @@ jobs:
       - name: Driver, end to end
         run: bash tests/test_drive.sh
 
+      - name: Fault runner and CI replay
+        run: |
+          bash tests/test_plant.sh
+          bash tests/test_ci_steps.sh
+
       - name: Planted faults (tools; tests must go red)
-        run: bash tests/plant_tools.sh
+        run: python3 tools/plant.py tests/faults_tools.py
 
   # GitHub disables a public repository's scheduled workflows after 60 days
   # with no repository activity. Re-enabling the workflow through the API on

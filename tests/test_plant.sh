@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# tools/plant.py on a small project whose test can be fooled in every way there
+# is. The project is made here, in a temporary folder with its own eigs.json.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+PLANT=$PWD/tools/plant.py
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+bad=0
+check() { # name, expected, got
+    if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; bad=1; fi
+}
+cd "$T" && git init -q . || exit 2
+echo '{"name": "small"}' >eigs.json
+printf 'ignored.txt\n' >.gitignore
+printf 'a=1\nb=2\n' >numbers.sh
+cat >test.sh <<'SH'
+. ./numbers.sh
+[ ! -e ignored.txt ] || { echo "CHECK FAILED: an ignored file is here"; exit 1; }
+[ "$a" = 1 ] || { echo "CHECK FAILED: a is $a"; exit 1; }
+SH
+git add -A && git -c user.name=t -c user.email=t@localhost commit -qm small
+echo junk >ignored.txt
+# changed since the commit, and new: both belong to the project as it is now
+printf 'a=1\nb=2\nc=3\n' >numbers.sh
+echo 'grep -q c=3 numbers.sh && bash test.sh' >both.sh
+cat >faults.py <<'PY'
+RED = "^CHECK FAILED"
+FAULTS = [
+    ("seen", "numbers.sh", "a=1", "a=7", "bash both.sh"),
+    ("not looked at", "numbers.sh", "b=2", "b=7", "bash test.sh"),
+    ("nowhere", "numbers.sh", "z=1", "z=7", "bash test.sh"),
+    ("in two places", "numbers.sh", "=", ":", "bash test.sh"),
+    ("no such file", "letters.sh", "a", "b", "bash test.sh"),
+    ("stops for another reason", "test.sh", ". ./numbers.sh", "exit 5", "bash test.sh"),
+    ("hangs", "numbers.sh", "a=1", "a=1; sleep 20", "bash test.sh"),
+    ("red already", "numbers.sh", "a=1", "a=7", "echo CHECK FAILED; false"),
+]
+PY
+before=$(cat ./*.* .gitignore | cksum)
+python3 "$PLANT" faults.py --timeout 3 >out; rc=$?
+row() { grep -c "^$1  $2: " out; }
+check "a fault the test looks for is caught" 1 "$(row caught seen)"
+check "and the line that says so is shown" 1 "$(grep -c '^caught  seen: CHECK FAILED: a is 7$' out)"
+check "one it does not look at is missed" 1 "$(row MISSED 'not looked at')"
+for name in nowhere "in two places" "no such file" "stops for another reason" hangs "red already"; do
+    check "nothing is claimed about '$name'" 1 "$(row BROKEN "$name")"
+done
+check "every fault has its line and is counted" "plant: 8 faults, 1 caught, 1 missed, 6 broken (3 tests run without a fault first)" "$(tail -1 out)"
+check "something broken: exit 2" 2 $rc
+python3 "$PLANT" faults.py seen "not looked at" >out; check "one missed: exit 1" 1 $?
+python3 "$PLANT" faults.py seen >out; check "all caught: exit 0" 0 $?
+check "only the one asked for ran" "plant: 1 fault, 1 caught, 0 missed, 0 broken (1 test run without a fault first)" "$(tail -1 out)"
+python3 "$PLANT" faults.py sen >out; check "a name that is not there: exit 2" 2 $?
+printf 'RED = "x"\nFAULTS = []\n' >none.py
+python3 "$PLANT" none.py >out; check "no faults at all: exit 2" 2 $?
+rm none.py out
+check "the project is as it was" "$before" "$(cat ./*.* .gitignore | cksum)"
+[ $bad = 0 ] && echo "plant: all passed"
+exit $bad

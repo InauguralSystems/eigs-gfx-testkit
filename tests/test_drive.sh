@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 # tools/drive.sh from end to end: a real program, a real (virtual) window and
 # real pixels. Needs Xvfb, SDL2 and an EigenScript with gfx.
-#
-# usage: test_drive.sh [kit directory]   (tests/plant_drive.sh points it at a
-# copy with a fault planted, which must turn it red)
 set -uo pipefail
 cd "$(dirname "$0")/.."
-KIT=$(cd "${1:-.}" && pwd)
+KIT=$PWD
 APP=$PWD/tests/fixtures/drive/app.eigs
 # below its project's root, which its eigs.json marks
 DEEP=$PWD/tests/fixtures/drive_root/tools/deep.eigs
