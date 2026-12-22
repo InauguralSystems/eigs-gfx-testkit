@@ -5,3 +5,6 @@ eigs.lock.json
 # Editor + OS noise
 *.swp
 .DS_Store
+
+# Python bytecode from the tools
+__pycache__/

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# tools/drive.sh from end to end: a real program, a real (virtual) window and
+# real pixels. Needs Xvfb, SDL2 and an EigenScript with gfx.
+#
+# usage: test_drive.sh [kit directory]   (tests/plant_drive.sh points it at a
+# copy with a fault planted, which must turn it red)
+set -uo pipefail
+cd "$(dirname "$0")/.."
+KIT=$(cd "${1:-.}" && pwd)
+APP=$PWD/tests/fixtures/drive/app.eigs
+EIGENSCRIPT=$(command -v "${EIGENSCRIPT:-eigenscript}") || { echo "FAIL no EigenScript binary; set EIGENSCRIPT"; exit 2; }
+export EIGENSCRIPT PYTHONDONTWRITEBYTECODE=1
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+bad=0
+ok() { echo "ok   $1"; }
+no() { echo "FAIL $1"; shift; printf '     %s\n' "$@"; bad=1; }
+drive() { # name tape options... -- program args...
+    local name=$1; printf "$2" >"$T/$name.tape"; shift 2
+    "$KIT/tools/drive.sh" -s 320x240 -l 20 -t "$T/$name.tape" -o "$T/$name" "$@" >"$T/$name.out" 2>&1
+    echo $? >"$T/$name.rc"
+}
+pixel() { # picture x y -> r,g,b
+    python3 -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import frames
+w, h, rgb = frames.read(sys.argv[2])
+at = (int(sys.argv[4]) * w + int(sys.argv[3])) * 3
+print(*rgb[at:at + 3], sep=",")' "$KIT/tools" "$1" "$2" "$3"
+}
+same() { python3 "$KIT/tools/frames.py" diff "$1" "$2" 2>&1; }
+says() { grep -qF "$2" "$T/$1.out" && echo yes || echo no; }
+want() { # label got wanted
+    if [ "$2" = "$3" ]; then ok "$1"; else no "$1" "got  $2" "want $3"; fi
+}
+
+before=$(ls -A tests/fixtures/drive)
+STORY='2 shot start\n+3 hold right 30\n+40 shot moved\n+0 click 30 50\n+2 shot clicked\n+1 down shift\n+0 key s\n+0 up shift\n+1 key s\n+1 wheel -2\n+1 resize 80 120\n+2 shot narrow\n+200 quit\n'
+drive story "$STORY" "$APP" &
+drive again "$STORY" "$APP" &
+drive every "$STORY" -a "$APP" &
+drive seed7 "$STORY" -r 7 "$APP" &
+wait
+drive reads '5 shot a\n9 quit\n' "$APP" read &
+drive reads_all '5 shot a\n9 quit\n' -a "$APP" read &
+drive fails '5 shot a\n9 quit\n' "$APP" fail &
+drive early '5 quit\n90 shot never\n' "$APP" &
+wait
+drive verb '# a comment\n5 jump\n' "$APP" &
+drive order '9 quit\n5 key a\n' "$APP" &
+drive number '5 click 10 ten\n' "$APP" &
+drive count '5 click 10\n' "$APP" &
+wait
+
+want "the story runs clean" "$(cat "$T/story.rc")" 0
+[ "$(cat "$T/story.rc")" = 0 ] || { cat "$T/story.out"; echo "drive: FAILED"; exit 1; }
+want "four pictures and a sheet" "$(ls "$T/story" | tr '\n' ' ')" "01-start.png 02-moved.png 03-clicked.png 04-narrow.png sheet.png "
+want "the square starts at 20" "$(pixel "$T/story/01-start.png" 21 50) $(pixel "$T/story/01-start.png" 41 50)" "0,200,0 0,0,40"
+want "holding a key for 30 frames moves it 30" "$(pixel "$T/story/02-moved.png" 49 50) $(pixel "$T/story/02-moved.png" 50 50) $(pixel "$T/story/02-moved.png" 69 50) $(pixel "$T/story/02-moved.png" 70 50)" "0,0,40 0,200,0 0,200,0 0,0,40"
+want "a click arrives" "$(pixel "$T/story/03-clicked.png" 55 50)" "255,200,0"
+want "a resize arrives" "$(pixel "$T/story/04-narrow.png" 79 112) $(pixel "$T/story/04-narrow.png" 90 112)" "200,200,200 0,0,40"
+want "the program heard every step once" "$(grep -E 'pressed|shifted|wheel' "$T/story.out" | tr '\n' ' ')" "pressed at 30,50 shifted wheel -2 "
+# quit falls on frame 253, is heard while frame 254 is made, and each frame is
+# 1 ms of drawing and the 15 ms the program asks to wait: 254 * 16
+want "time is 16 ms a frame" "$(grep -oE 'after [0-9]+ ms' "$T/story.out")" "after 4064 ms"
+for n in 01-start 02-moved 03-clicked 04-narrow; do
+    want "$n is the same on a second run" "$(same "$T/story/$n.png" "$T/again/$n.png")" identical
+    want "$n is the same when every frame is drawn" "$(same "$T/story/$n.png" "$T/every/$n.png")" identical
+done
+dice() { grep -oE 'dice [0-9]+' "$T/$1.out" || echo "no dice in $1"; }
+want "the same seed rolls the same dice" "$(dice story)" "$(dice again)"
+if [ "$(dice story)" != "$(dice seed7)" ]; then ok "another seed rolls others"; else no "another seed rolls others" "both $(dice story)"; fi
+want "reading pixels of an undrawn frame is refused" "$(cat "$T/reads.rc") $(says reads 'gfx_read at frame 2, which has no picture and was not drawn')" "1 yes"
+want "and allowed when every frame is drawn" "$(cat "$T/reads_all.rc")" 0
+want "a program that fails is a failure" "$(cat "$T/fails.rc") $(says fails 'the program failed')" "1 yes"
+want "a picture that was never taken is a failure" "$(cat "$T/early.rc") $(says early '0 of 1 picture')" "3 yes"
+want "an unknown verb is named by line" "$(cat "$T/verb.rc") $(says verb "tape line 2: no verb 'jump'")" "1 yes"
+want "steps out of order are named by line" "$(cat "$T/order.rc") $(says order 'tape line 2: frame 5 is before frame 9')" "1 yes"
+want "a word that is not a number is named by line" "$(cat "$T/number.rc") $(says number "tape line 1: 'ten' is not a number")" "1 yes"
+want "a missing word is named by line" "$(cat "$T/count.rc") $(says count "tape line 1: 'click' takes 2 to 3")" "1 yes"
+"$KIT/tools/drive.sh" -o "$T/story" "$APP" >"$T/reuse.out" 2>&1
+want "a used output directory is refused" "$? $(says reuse 'is not empty')" "2 yes"
+want "nothing is written beside the program" "$(ls -A tests/fixtures/drive)" "$before"
+[ $bad = 0 ] && echo "drive: all passed" || echo "drive: FAILED"
+exit $bad

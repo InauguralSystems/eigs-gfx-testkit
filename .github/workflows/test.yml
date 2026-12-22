@@ -38,6 +38,28 @@ jobs:
       - name: Planted faults (each stub drops its call; tests must go red)
         run: bash tests/plant_drop.sh
 
+      - name: Every gfx builtin of the runtime has a stub
+        run: bash tests/coverage.sh
+
+      - name: Layout check
+        run: |
+          "$EIGENSCRIPT" tests/test_gfx_layout.eigs
+
+      - name: Frame tool
+        run: bash tests/test_frames.sh
+
+      # drive.sh draws in a real window on a virtual screen.
+      - name: Install Xvfb and SDL2
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb libsdl2-2.0-0
+
+      - name: Driver, end to end
+        run: bash tests/test_drive.sh
+
+      - name: Planted faults (tools; tests must go red)
+        run: bash tests/plant_tools.sh
+
   # GitHub disables a public repository's scheduled workflows after 60 days
   # with no repository activity. Re-enabling the workflow through the API on
   # each scheduled run resets that count, so the daily run keeps running in a

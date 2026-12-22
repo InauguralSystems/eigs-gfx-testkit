@@ -1,8 +1,19 @@
 # gfx_testkit
 
-Headless `gfx_*` stubs for testing [EigenScript](https://github.com/InauguralSystems/EigenScript)
-UI code without a window. Load it before `lib/ui.eigs` (or any code that
-draws) and every draw call lands in a recorder you can count and assert on.
+Tools for testing [EigenScript](https://github.com/InauguralSystems/EigenScript)
+programs that draw.
+
+| I want to | Use | Needs a window? |
+|---|---|---|
+| test UI code and count or inspect its draw calls | `gfx_testkit.eigs`, headless `gfx_*` stubs | no |
+| find text that leaves the screen, overlaps or is cut off | `gfx_layout.eigs` | no |
+| play a real program from a script and keep pictures of it | `tools/drive.sh` | no (a virtual one) |
+| convert, tile, compare and measure those pictures | `tools/frames.py` | no |
+
+## Headless stubs
+
+Load the kit before `lib/ui.eigs` (or any code that draws) and every draw
+call lands in a recorder you can count and assert on.
 
 It replaces the stub block that was copy-pasted into about 19 test files
 across six repos (EigenScript#2170 census, `hq/reports/app-census-2170.md`
@@ -18,10 +29,74 @@ gfx_testkit_expect of ["clip", 2]          # throws unless exactly 2
 print of (gfx_testkit_calls of "text")      # args of every gfx_text call
 ```
 
+## Find unreadable text
+
+```eigenscript
+load_file of "gfx_testkit.eigs"
+load_file of "gfx_layout.eigs"
+gfx_testkit_record of true
+draw_my_screen of null
+for p in (gfx_layout_problems of [gfx_testkit_log of [], 800, 600]):
+    print of p
+```
+
+```
+text 'Energy 100' at 760,20 (120x14) leaves the 800x600 window at the right
+text 'Tier 2' at 40,64 (72x14) runs into 'DNA 14' at 60,60 (72x14)
+```
+
+It reports text that leaves the window, is cut by the clip rectangle, runs
+into other text, or is half covered by a box drawn later. Run it for each
+screen at each window size you support. `gfx_layout_expect` takes the same
+arguments and throws instead. It works on any list of `[kind, args]` pairs,
+so a program with its own recorder can use it without the stubs.
+
+## Play a program and keep pictures
+
+```sh
+tools/drive.sh -t story.tape -o pictures game.eigs
+```
+
+`story.tape` is a list of steps, one a line: a frame number (or `+n`, counted
+from the step above) and what happens then.
+
+```
+2 shot menu
++5 key enter
++20 hold w 90
++100 click 480 300
++2 shot fighting
++5 quit
+```
+
+The verbs are `key`, `hold`, `down`, `up`, `click`, `press`, `release`,
+`move`, `wheel`, `resize`, `shot` and `quit`; `gfx_drive.eigs` describes each.
+`pictures/` gets one PNG a `shot` and, when there are several, `sheet.png`
+with all of them.
+
+The program is the real one, unchanged, drawing in a real window on a virtual
+screen. Input comes from the tape and time from a virtual clock, so the same
+tape gives the same pixels every time and nothing is slept through. Only the
+frames with a picture are drawn. `-a` draws them all, for a program that
+paints over its last frame or reads pixels back; a program that reads pixels
+from an undrawn frame is stopped with a message, never given old ones.
+
+`tools/frames.py` works on the results:
+
+```sh
+tools/frames.py diff before.png after.png changed.png   # exit 0 only if identical
+tools/frames.py sheet all.png pictures/*.png
+tools/frames.py stats pictures/01-menu.png
+```
+
+`drive.sh` needs Xvfb, SDL2 and Python 3, and a runtime with
+`EIGS_GFX_DUMP` (EigenScript v0.49.0 or later); `frames.py` needs only
+Python 3.
+
 ## Consume
 
 ```sh
-eigenscript --pkg add InauguralSystems/gfx_testkit https://github.com/InauguralSystems/eigs-gfx-testkit v0.1.0
+eigenscript --pkg add InauguralSystems/gfx_testkit https://github.com/InauguralSystems/eigs-gfx-testkit v0.2.0
 ```
 
 This clones into `eigs_modules/gfx_testkit/` and pins the commit in
@@ -52,12 +127,15 @@ it. The gap is filed upstream as [EigenScript#2213](https://github.com/Inaugural
 
 | Call | Behaviour |
 |---|---|
-| `gfx_open`, `gfx_close`, `gfx_clear`, `gfx_rect`, `gfx_rrect`, `gfx_line`, `gfx_point`, `gfx_circle`, `gfx_text`, `gfx_present` | Counted; logged as `[kind, args]` while recording is on. `gfx_open` returns 1, the rest null. |
+| `gfx_open`, `gfx_close`, `gfx_clear`, `gfx_rect`, `gfx_rrect`, `gfx_line`, `gfx_point`, `gfx_circle`, `gfx_polygon`, `gfx_text`, `gfx_fb`, `gfx_blend_mode`, `gfx_title`, `gfx_present` | Counted; logged as `[kind, args]` while recording is on. `gfx_open` returns 1, the rest null. An unknown blend mode raises `value`. |
+| `gfx_image_load`, `gfx_image_capture`, `gfx_image_size`, `gfx_image_draw`, `gfx_image_free` | Counted; captures and draws are logged. Handles are real: a closed or invented one raises `value`. `gfx_image_load` reads the size from the PNG header, so a missing file raises `io`. |
+| `gfx_font_open`, `gfx_font_close` | Counted. Any path opens, because a test machine need not have the face. A closed handle raises `value`. |
+| `gfx_read` | Counted; null, because there are no pixels. |
 | `gfx_clip` | As above, and the current clip is kept (`gfx_clip of null` clears it). |
 | `gfx_poll` | The next queued event whose frame has been reached, else null. |
 | `gfx_delay` | Advances the frame counter by one. No time passes. |
 | `gfx_ticks` | A clock that adds a step per call (default: first call 1000, then +1000). |
-| `gfx_text_width`, `gfx_text_height` | The 5x7 bitmap-font math (`len * 6 * scale`, `7 * scale`), or null with metrics off. |
+| `gfx_text_width`, `gfx_text_height`, `gfx_text_ink` | The 5x7 bitmap-font math (`len * 6 * scale`, `7 * scale`), or null with metrics off. With a font handle, 0.6 of its size a character and 1.2 of it high. |
 | `win_key` | The next queued EigenOS key code, else -1. |
 
 Every stub takes one parameter, so any call shape binds: `gfx_rect of
@@ -98,19 +176,24 @@ stubs (`tests/test_shell.eigs`) and EigenOS's `task_*` scheduler stubs
 (`desktop_twin_hosted.eigs`). They stay in those tests.
 
 What a stub cannot see: anything the C renderer does. These stubs prove
-control flow and structure; only decoding real pixels (`gfx_read`, the
-xwd glyph decoders) proves what the user sees (EigenScript#599).
+control flow and structure; only real pixels (`tools/drive.sh`, `gfx_read`)
+prove what the user sees (EigenScript#599).
 
 ## Develop
 
 ```sh
 eigenscript tests/test_gfx_testkit.eigs   # unit tests, every stub
 bash tests/test_smoke.sh                  # consumer-shaped: eigs_modules + real lib/ui.eigs
+bash tests/coverage.sh                    # every gfx_* builtin the runtime has is stubbed
+eigenscript tests/test_gfx_layout.eigs    # each layout rule, broken and kept
+bash tests/test_frames.sh                 # frames.py on pictures checked by hand
+bash tests/test_drive.sh                  # drive.sh end to end (needs Xvfb and SDL2)
 bash tests/plant_drop.sh                  # each stub planted to drop its call; tests must go red
+bash tests/plant_tools.sh                 # 20 faults planted in the tools; tests must go red
 bash tools/check_tmp_eigs_json.sh         # TMP plants mention eigs.json (EigenScript #1106)
 ```
 
-CI builds EigenScript from source and runs all four on every push and PR,
+CI builds EigenScript from source and runs all of them on every push and PR,
 and daily on a schedule.
 
 ### Which EigenScript
@@ -133,7 +216,7 @@ change reaches a consumer only when it moves that pin.
 
 ## Publish
 
-A release is a git tag (`v0.1.0`); consumers' lockfiles pin the commit.
+A release is a git tag (`v0.2.0`); consumers' lockfiles pin the commit.
 Cut a new tag rather than moving one.
 
 ## License

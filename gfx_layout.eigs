@@ -1,0 +1,98 @@
+# gfx_layout — find text a reader could not read, from a list of draw calls.
+#
+# Give it the calls of one frame and the window size; it answers with a list
+# of sentences, empty when the frame is fine:
+#
+#     load_file of "gfx_testkit.eigs"
+#     load_file of "gfx_layout.eigs"
+#     gfx_testkit_record of true
+#     draw_my_screen of null
+#     for p in (gfx_layout_problems of [gfx_testkit_log of [], 800, 600]):
+#         print of p
+#
+# It reports text that leaves the window, is cut by the clip rectangle, runs
+# into other text, or is half covered by a box drawn later. Text covered
+# completely is taken as hidden on purpose. It measures with whatever
+# gfx_text_width and gfx_text_height are in force: the kit's stand-ins in a
+# headless test, the real font in a program with a window.
+#
+# It is pure: it draws nothing and keeps nothing, so any recorder that can
+# produce [kind, args] pairs can use it, the kit's or a program's own.
+
+# Text boxes include the space around the letters, so two lines set tight may
+# touch by a pixel or two without anything looking wrong.
+GFX_LAYOUT_TOUCH is 2
+
+define _gfxlay_name(b) as:
+    return f"'{b.text}' at {b.x},{b.y} ({b.w}x{b.h})"
+
+define _gfxlay_cut(b, x, y, w, h) as:
+    local sides is []
+    if b.x < x - GFX_LAYOUT_TOUCH:
+        append of [sides, "left"]
+    if b.y < y - GFX_LAYOUT_TOUCH:
+        append of [sides, "top"]
+    if b.x + b.w > x + w + GFX_LAYOUT_TOUCH:
+        append of [sides, "right"]
+    if b.y + b.h > y + h + GFX_LAYOUT_TOUCH:
+        append of [sides, "bottom"]
+    return join of [sides, " and "]
+
+# How far two boxes run into each other: the smaller of the two depths, 0 or
+# less when they are apart.
+define _gfxlay_depth(b, x, y, w, h) as:
+    local dx is (min of [b.x + b.w, x + w]) - (max of [b.x, x])
+    local dy is (min of [b.y + b.h, y + h]) - (max of [b.y, y])
+    return min of [dx, dy]
+
+define gfx_layout_problems(ops, win_w, win_h) as:
+    local out is []
+    local seen is []
+    local clip is null
+    for op in ops:
+        local kind is op[0]
+        local a is op[1]
+        if kind == "clear":
+            # a new frame starts: what was under it is gone
+            seen is []
+        elif kind == "clip":
+            clip is a
+        elif kind == "rect" or kind == "rrect":
+            local alpha_at is 7
+            if kind == "rrect":
+                alpha_at is 8
+            if (len of a) <= alpha_at or a[alpha_at] >= 250:
+                local left is []
+                for b in seen:
+                    local cover is _gfxlay_depth of [b, a[0], a[1], a[2], a[3]]
+                    if cover <= GFX_LAYOUT_TOUCH:
+                        append of [left, b]
+                    elif (len of (_gfxlay_cut of [b, a[0], a[1], a[2], a[3]])) > 0:
+                        append of [out, f"text {_gfxlay_name of b} is partly covered by a box drawn later at {a[0]},{a[1]} ({a[2]}x{a[3]})"]
+                seen is left
+        elif kind == "text" and (len of (trim of a[2])) > 0:
+            local face is 1
+            if (len of a) > 6:
+                face is a[6]
+            local b is {"text": a[2], "x": a[0], "y": a[1], "w": gfx_text_width of [a[2], face], "h": gfx_text_height of face}
+            local cut is _gfxlay_cut of [b, 0, 0, win_w, win_h]
+            if (len of cut) > 0:
+                append of [out, f"text {_gfxlay_name of b} leaves the {win_w}x{win_h} window at the {cut}"]
+            elif clip != null:
+                cut is _gfxlay_cut of [b, clip[0], clip[1], clip[2], clip[3]]
+                if (len of cut) > 0:
+                    append of [out, f"text {_gfxlay_name of b} is cut by the clip rectangle at the {cut}"]
+            for o in seen:
+                # the same words in the same place twice are a shadow
+                local shadow is o.text == b.text and (abs of (o.x - b.x)) <= 4 and (abs of (o.y - b.y)) <= 4
+                if (not shadow) and (_gfxlay_depth of [b, o.x, o.y, o.w, o.h]) > GFX_LAYOUT_TOUCH:
+                    append of [out, f"text {_gfxlay_name of b} runs into {_gfxlay_name of o}"]
+            append of [seen, b]
+    return out
+
+# Loud form, for a test: throws the whole list when there is one.
+define gfx_layout_expect(ops, win_w, win_h) as:
+    local found is gfx_layout_problems of [ops, win_w, win_h]
+    if (len of found) > 0:
+        throw of f"gfx_layout: {len of found} problem(s):\n  {join of [found, "\n  "]}"
+    return true

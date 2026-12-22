@@ -1,0 +1,277 @@
+# lint: allow-file W013 -- shadowing gfx builtins is what this file is for
+# gfx_drive — play a real gfx program from a script of input, with real
+# drawing, a virtual clock and pictures at the moments you name.
+#
+# The stubs in gfx_testkit.eigs replace drawing, so they prove control flow
+# and structure. This file is the other half: drawing stays real, and only
+# input and time are replaced, so a test sees the pixels a player would see.
+# tools/drive.sh wraps it; most users never load it by hand:
+#
+#     load_file of "gfx_drive.eigs"
+#     gfx_drive_tape of (read_text of "tape.txt")
+#     load_file of "app.eigs"
+#
+# Tape: one step a line, `<frame> <verb> ...`; a frame is one gfx_present.
+#
+#     10 key enter          press and release
+#     60 hold w 90          down now, up 90 frames later
+#     80 down shift         down until `up shift`
+#     120 click 480 300     move there, press and release the left button
+#     200 move 500 200      pointer only
+#     210 wheel -1          scroll
+#     220 resize 1280 720   the resize event a window manager would send
+#     300 shot dive         save this frame as NN-dive
+#     400 quit              the window's close button
+#
+# Blank lines and lines starting with # are skipped. A frame written +30
+# counts from the step above it. The program ends after the last step.
+#
+# The clock moves only when the program draws or waits: 1 ms for each
+# gfx_present, and the time asked for by each gfx_delay. Every run of the
+# same tape is therefore the same run, and nothing is slept through.
+
+GFX_DRIVE is {"steps": [], "i": 0, "frame": 0, "ms": 1000.0, "queue": [], "ups": [], "dir": "", "shots": 0, "last": 0, "mx": 0, "my": 0, "all": 0, "on": 1, "shift": false, "ctrl": false, "alt": false, "names": []}
+
+# The real builtins, kept before the names below shadow them.
+_gfxdr_present is gfx_present
+_gfxdr_poll is gfx_poll
+_gfxdr_clear is gfx_clear
+_gfxdr_rect is gfx_rect
+_gfxdr_rrect is gfx_rrect
+_gfxdr_line is gfx_line
+_gfxdr_point is gfx_point
+_gfxdr_circle is gfx_circle
+_gfxdr_polygon is gfx_polygon
+_gfxdr_text is gfx_text
+_gfxdr_fb is gfx_fb
+_gfxdr_image_draw is gfx_image_draw
+_gfxdr_image_capture is gfx_image_capture
+_gfxdr_read is gfx_read
+
+define _gfxdr_num(word, line_no) as:
+    try:
+        return num of word
+    catch err:
+        throw of f"gfx_drive: tape line {line_no}: '{word}' is not a number"
+
+# Words each verb takes after its frame and name: fewest, most.
+_GFXDR_ARGS is {"key": [1, 1], "hold": [2, 2], "down": [1, 1], "up": [1, 1], "click": [2, 3], "press": [2, 3], "release": [2, 3], "move": [2, 2], "wheel": [1, 1], "resize": [2, 2], "shot": [0, 1], "quit": [0, 0]}
+
+# Read a tape. A line it cannot follow stops the run by line number: a
+# misspelt step that did nothing would look like a program that ignored it.
+define gfx_drive_tape(text) as:
+    local steps is []
+    local line_no is 0
+    local before is 0
+    for raw in (split of [text, "\n"]):
+        line_no is line_no + 1
+        local line is trim of raw
+        if (len of line) > 0 and line[0] != "#":
+            local words is [w for w in (split of [line, " "]) if (len of w) > 0]
+            if (len of words) < 2:
+                throw of f"gfx_drive: tape line {line_no}: expected '<frame> <verb> ...', got '{line}'"
+            local frame is 0
+            if words[0][0] == "+":
+                frame is before + (_gfxdr_num of [words[0][1:(len of words[0])], line_no])
+            else:
+                frame is _gfxdr_num of [words[0], line_no]
+            local verb is words[1]
+            local range_ok is _GFXDR_ARGS[verb]
+            if range_ok == null:
+                throw of f"gfx_drive: tape line {line_no}: no verb '{verb}'"
+            local given is (len of words) - 2
+            if given < range_ok[0] or given > range_ok[1]:
+                throw of f"gfx_drive: tape line {line_no}: '{verb}' takes {range_ok[0]} to {range_ok[1]} word(s), got {given}"
+            if frame < before:
+                throw of f"gfx_drive: tape line {line_no}: frame {frame} is before frame {before}"
+            append of [steps, {"frame": frame, "verb": verb, "args": words[2:(len of words)], "line": line_no}]
+            before is frame
+    GFX_DRIVE.steps is steps
+    GFX_DRIVE.last is before
+    return len of steps
+
+define _gfxdr_send(event) as:
+    event.shift is GFX_DRIVE.shift
+    event.ctrl is GFX_DRIVE.ctrl
+    event.alt is GFX_DRIVE.alt
+    append of [GFX_DRIVE.queue, event]
+
+define _gfxdr_key(kind, key) as:
+    if key == "shift" or key == "ctrl" or key == "alt":
+        GFX_DRIVE[key] is kind == "keydown"
+    _gfxdr_send of {"type": kind, "key": key, "scancode": 0}
+
+define _gfxdr_aim(x, y) as:
+    GFX_DRIVE.mx is x
+    GFX_DRIVE.my is y
+    _gfxdr_send of {"type": "mousemove", "x": x, "y": y}
+
+define _gfxdr_do(step) as:
+    local a is step.args
+    local v is step.verb
+    if v == "key":
+        _gfxdr_key of ["keydown", a[0]]
+        _gfxdr_key of ["keyup", a[0]]
+    elif v == "hold":
+        _gfxdr_key of ["keydown", a[0]]
+        append of [GFX_DRIVE.ups, [GFX_DRIVE.frame + (_gfxdr_num of [a[1], step.line]), a[0]]]
+    elif v == "down":
+        _gfxdr_key of ["keydown", a[0]]
+    elif v == "up":
+        _gfxdr_key of ["keyup", a[0]]
+    elif v == "move":
+        _gfxdr_aim of [_gfxdr_num of [a[0], step.line], _gfxdr_num of [a[1], step.line]]
+    elif v == "click" or v == "press" or v == "release":
+        local x is _gfxdr_num of [a[0], step.line]
+        local y is _gfxdr_num of [a[1], step.line]
+        local button is 1
+        if (len of a) > 2:
+            button is _gfxdr_num of [a[2], step.line]
+        _gfxdr_aim of [x, y]
+        if v != "release":
+            _gfxdr_send of {"type": "mousedown", "button": button, "x": x, "y": y}
+        if v != "press":
+            _gfxdr_send of {"type": "mouseup", "button": button, "x": x, "y": y}
+    elif v == "wheel":
+        _gfxdr_send of {"type": "wheel", "x": 0, "y": _gfxdr_num of [a[0], step.line]}
+    elif v == "resize":
+        _gfxdr_send of {"type": "resize", "w": _gfxdr_num of [a[0], step.line], "h": _gfxdr_num of [a[1], step.line]}
+    elif v == "quit":
+        _gfxdr_send of {"type": "quit"}
+
+# Save the frame that is on the back buffer now. The runtime writes
+# frame.ppm once and refuses to overwrite it, so each picture is moved away
+# before the next is asked for.
+define _gfxdr_shot(name) as:
+    if GFX_DRIVE.dir == "":
+        GFX_DRIVE.dir is env_get of "EIGS_GFX_DUMP"
+        if GFX_DRIVE.dir == null or GFX_DRIVE.dir == "":
+            throw of "gfx_drive: a shot needs EIGS_GFX_DUMP to name a directory"
+    GFX_DRIVE.shots is GFX_DRIVE.shots + 1
+    local n is f"{GFX_DRIVE.shots}"
+    if GFX_DRIVE.shots < 10:
+        n is f"0{n}"
+    if name != "":
+        n is f"{n}-{name}"
+    _gfxdr_present of null
+    rename of [f"{GFX_DRIVE.dir}/frame.ppm", f"{GFX_DRIVE.dir}/{n}.ppm"]
+    append of [GFX_DRIVE.names, n]
+
+# ---- what the program under test calls ----
+
+# One frame ends here. Steps for this frame that take a picture run now,
+# before the frame is lost; the rest reach the program through gfx_poll.
+define gfx_present(_args) as:
+    local d is GFX_DRIVE
+    d.frame is d.frame + 1
+    d.ms is d.ms + 1.0
+    local due is true
+    loop while due:
+        due is false
+        if d.i < (len of d.steps):
+            local step is d.steps[d.i]
+            if step.frame <= d.frame:
+                d.i is d.i + 1
+                due is true
+                if step.verb == "shot":
+                    local name is ""
+                    if (len of step.args) > 0:
+                        name is step.args[0]
+                    _gfxdr_shot of name
+                else:
+                    _gfxdr_do of step
+    local k is 0
+    loop while k < (len of d.ups):
+        if d.ups[k][0] <= d.frame:
+            _gfxdr_key of ["keyup", d.ups[k][1]]
+            list_remove_at of [d.ups, k]
+        else:
+            k is k + 1
+    d.on is d.all
+    if d.i < (len of d.steps):
+        # the frame that starts now is wanted if a picture is due by its end
+        local j is d.i
+        loop while j < (len of d.steps) and d.steps[j].frame <= d.frame + 1:
+            if d.steps[j].verb == "shot":
+                d.on is 1
+            j is j + 1
+    if d.i >= (len of d.steps) and d.frame > d.last + 2 and (len of d.ups) == 0:
+        print of f"gfx_drive: tape ended at frame {d.last}, {d.shots} picture(s)"
+        exit of 0
+    return null
+
+define gfx_clear(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_clear of args
+
+define gfx_rect(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_rect of args
+
+define gfx_rrect(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_rrect of args
+
+define gfx_line(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_line of args
+
+define gfx_point(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_point of args
+
+define gfx_circle(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_circle of args
+
+define gfx_polygon(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_polygon of args
+
+define gfx_text(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_text of args
+
+define gfx_fb(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_fb of args
+
+define gfx_image_draw(args) as:
+    if GFX_DRIVE.on == 1:
+        _gfxdr_image_draw of args
+
+# Pixels read back from a frame that was not drawn would be old ones.
+define _gfxdr_need(name) as:
+    if GFX_DRIVE.on != 1:
+        throw of f"gfx_drive: {name} at frame {GFX_DRIVE.frame + 1}, which has no picture and was not drawn; draw every frame (drive.sh -a)"
+
+define gfx_image_capture(args) as:
+    _gfxdr_need of "gfx_image_capture"
+    return _gfxdr_image_capture of args
+
+define gfx_read(args) as:
+    _gfxdr_need of "gfx_read"
+    return _gfxdr_read of args
+
+define gfx_poll(_args) as:
+    # Keep the window system served; what it says is not part of the tape.
+    loop while (_gfxdr_poll of null) != null:
+        GFX_DRIVE.real is 1
+    if (len of GFX_DRIVE.queue) == 0:
+        return null
+    local e is GFX_DRIVE.queue[0]
+    list_remove_at of [GFX_DRIVE.queue, 0]
+    return e
+
+define gfx_delay(ms) as:
+    GFX_DRIVE.ms is GFX_DRIVE.ms + (max of [0, ms])
+    return null
+
+define gfx_ticks(_args) as:
+    return floor of GFX_DRIVE.ms
+
+define monotonic_ms(_args) as:
+    return GFX_DRIVE.ms
+
+define monotonic_ns(_args) as:
+    return floor of (GFX_DRIVE.ms * 1000000.0)

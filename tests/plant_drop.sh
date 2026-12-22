@@ -10,7 +10,7 @@ set -euo pipefail
 EIGS="${EIGENSCRIPT:-eigenscript}"
 ROOT="$(pwd)"
 PKG_NAME="$(python3 -c 'import json;print(json.load(open("eigs.json"))["name"])')"
-STUBS="gfx_open gfx_close gfx_clear gfx_rect gfx_rrect gfx_line gfx_point gfx_circle gfx_text gfx_clip gfx_present gfx_poll gfx_delay gfx_ticks gfx_text_width gfx_text_height win_key"
+STUBS="gfx_open gfx_close gfx_clear gfx_rect gfx_rrect gfx_line gfx_point gfx_circle gfx_polygon gfx_text gfx_fb gfx_image_load gfx_image_draw gfx_image_capture gfx_image_size gfx_image_free gfx_read gfx_blend_mode gfx_title gfx_font_open gfx_font_close gfx_text_ink gfx_clip gfx_present gfx_poll gfx_delay gfx_ticks gfx_text_width gfx_text_height win_key"
 
 TMP="$(mktemp -d)"
 trap "rm -rf '$TMP'" EXIT
@@ -19,7 +19,7 @@ stage() {
     rm -rf "$TMP/pkg"
     mkdir -p "$TMP/pkg/tests"
     cp -a "$ROOT/eigs.json" "$ROOT/$PKG_NAME.eigs" "$TMP/pkg/"
-    cp -a "$ROOT/tests/test_gfx_testkit.eigs" "$TMP/pkg/tests/"
+    cp -a "$ROOT/tests/test_gfx_testkit.eigs" "$ROOT/tests/fixtures" "$TMP/pkg/tests/"
 }
 
 # Delete the first _gfxtk_out/_gfxtk_bump line inside `define <stub>(`.
