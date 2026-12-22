@@ -274,12 +274,14 @@ define _png_deflate(raw, n) as:
     # Adler-32 of the raw bytes
     local s1 is 1
     local s2 is 0
-    for q in range of n:
+    local q is 0
+    loop while q < n:
         s1 is s1 + raw[q]
         s2 is s2 + s1
         if (q & 1023) == 1023:
             s1 is s1 % 65521
             s2 is s2 % 65521
+        q is q + 1
     _png_be32 of [w.out, ((s2 % 65521) << 16) | (s1 % 65521)]
     return w.out
 
@@ -347,8 +349,12 @@ define png_bytes(w, h, rgba) as:
         throw of {"kind": "value", "message": f"png: {w} x {h} pixels need {w * h * 4} bytes, got {len of rgba}"}
     _png_tables of null
     local px is byte_buffer of (w * h * 4)
-    for i in range of (w * h * 4):
-        px[i] is rgba[i]
+    # row by row: a range of more than a million steps is refused
+    local at_i is 0
+    for y in range of h:
+        for x in range of (w * 4):
+            px[at_i] is rgba[at_i]
+            at_i is at_i + 1
     local out is [137, 80, 78, 71, 13, 10, 26, 10]
     local head is []
     _png_be32 of [head, w]

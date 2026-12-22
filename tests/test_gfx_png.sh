@@ -61,8 +61,8 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.png"))):
         bad += 1
         print(f"FAIL {name}: {e}")
 print(f"{seen} pictures, {plain} bytes of pixels in {size}")
-if seen != 40:
-    print(f"FAIL expected 40 pictures, found {seen}")
+if seen != 41:
+    print(f"FAIL expected 41 pictures, found {seen}")
     bad += 1
 # the point of compressing: a flat picture is tiny, a soft ball well under a third
 for name, top in (("flat.300x60", 700), ("ball.80x80", 80 * 80 * 4 // 3)):

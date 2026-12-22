@@ -232,7 +232,7 @@ bash tests/coverage.sh                    # every gfx_* builtin the runtime has 
 eigenscript tests/test_gfx_layout.eigs    # each layout rule, broken and kept
 eigenscript tests/test_gfx_cost.eigs      # counts against figures worked out by hand
 eigenscript tests/test_gfx_paint.eigs     # areas and mixed colours, the same way
-bash tests/test_gfx_png.sh                # 40 pictures read back by Python's own decoder
+bash tests/test_gfx_png.sh                # 41 pictures read back by Python's own decoder
 bash tests/test_frames.sh                 # frames.py on pictures checked by hand
 bash tests/test_drive.sh                  # drive.sh end to end (needs Xvfb and SDL2)
 bash tests/plant_drop.sh                  # each stub planted to drop its call; tests must go red

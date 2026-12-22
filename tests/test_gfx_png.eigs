@@ -10,8 +10,11 @@ seed_random of 11
 
 define keep(name, w, h, f) as:
     local px is byte_buffer of (w * h * 4)
-    for i in range of (w * h * 4):
-        px[i] is f of [i % (w * 4) >> 2, floor of (i / (w * 4)), i & 3]
+    local i is 0
+    for y in range of h:
+        for x in range of (w * 4):
+            px[i] is f of [x >> 2, y, x & 3]
+            i is i + 1
     write_bytes of [f"{dir}/{name}.{w}x{h}.raw", px]
     png_write of [f"{dir}/{name}.{w}x{h}.png", w, h, px]
 
@@ -45,6 +48,8 @@ keep of ["noise", 50, 1, noise]
 keep of ["ramp", 77, 61, ramp]
 keep of ["lopsided", 150, 90, lopsided]
 keep of ["far_apart", 130, 70, far_apart]
+# more than a million bytes of pixels: a range that long is refused
+keep of ["flat", 520, 510, flat]
 for k in range of rounds:
     keep of [f"some{k}", random_int of [1, 40], random_int of [1, 40], [noise, ramp, lopsided, ball][random_int of [0, 3]]]
 

@@ -165,7 +165,9 @@ define canvas_bytes(c) as:
     local blue is c.blue
     local alpha is c.a
     local k is 0
-    for i in range of c.n:
+    local i is 0
+    # not a range: that refuses more than a million steps
+    loop while i < c.n:
         local a is alpha[i]
         if a > 0.002:
             out[k] is floor of (min of [255, max of [0, red[i] / a * 255.0 + 0.5]])
@@ -173,6 +175,7 @@ define canvas_bytes(c) as:
             out[k + 2] is floor of (min of [255, max of [0, blue[i] / a * 255.0 + 0.5]])
             out[k + 3] is floor of (min of [255, a * 255.0 + 0.5])
         k is k + 4
+        i is i + 1
     return out
 
 # a shadowed ball: the workhorse for nuclei and organelles
