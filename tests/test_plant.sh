@@ -62,9 +62,11 @@ printf 'RED = "x"\nFAULTS = []\n' >none.py
 python3 "$PLANT" none.py >out; check "no faults at all: exit 2" 2 $?
 echo 'RED = "x' >none.py
 python3 "$PLANT" none.py >out 2>&1; check "a list that cannot be read: exit 2" 2 $?
-# git refuses a folder that belongs to somebody else, as in many a container
-GIT_TEST_ASSUME_DIFFERENT_OWNER=1 python3 "$PLANT" faults.py --lands >out; check "git refuses: exit 2" 2 $?
-check "and it is git that says why" 1 "$(grep -c 'dubious ownership' out)"
+# git has more than one reason to list no files, and knows which it is
+mkdir "$T/no-git" && cp faults.py "$T/no-git" && echo "gitdir: nowhere" >"$T/no-git/.git"
+python3 "$PLANT" no-git/faults.py --lands "red already" >out; check "git refuses: exit 2" 2 $?
+check "and it is git that says why" "plant: git does not list the files here. $(git -C no-git rev-parse --show-toplevel 2>&1 | head -1)" "$(head -1 out)"
+rm -r no-git
 rm none.py out
 check "the project is as it was" "$before" "$(cat ./*.* .gitignore | cksum)"
 [ $bad = 0 ] && echo "plant: all passed"
