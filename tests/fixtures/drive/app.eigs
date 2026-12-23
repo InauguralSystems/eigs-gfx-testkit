@@ -8,6 +8,7 @@ w is 160
 running is 1
 started is gfx_ticks of null
 dice is random_int of [0, 1000000]
+colours is []
 loop while running == 1:
     ev is gfx_poll of null
     loop while ev != null:
@@ -33,10 +34,15 @@ loop while running == 1:
     gfx_rect of [x, 40, 20, 20, red, 200, 0]
     gfx_rect of [0, 110, w, 4, 200, 200, 200]
     if (args of null) == ["read"]:
-        gfx_read of [1, 1]
+        c is gfx_read of [1, 1]
+        c is f"{c[0]},{c[1]},{c[2]}"
+        if not (list_contains of [colours, c]):
+            append of [colours, c]
     gfx_present of null
     gfx_delay of 15
 print of f"x {x} after {(gfx_ticks of null) - started} ms, dice {dice}"
+if (args of null) == ["read"]:
+    print of ("read " + (join of [colours, " "]))
 if (args of null) == ["fail"]:
     throw of "the program failed"
 gfx_close of null

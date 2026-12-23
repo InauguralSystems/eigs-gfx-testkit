@@ -30,7 +30,7 @@
 # gfx_present, and the time asked for by each gfx_delay. Every run of the
 # same tape is therefore the same run, and nothing is slept through.
 
-GFX_DRIVE is {"steps": [], "i": 0, "frame": 0, "ms": 1000.0, "queue": [], "ups": [], "dir": "", "shots": 0, "last": 0, "mx": 0, "my": 0, "all": 0, "on": 1, "shift": false, "ctrl": false, "alt": false, "names": []}
+GFX_DRIVE is {"steps": [], "i": 0, "frame": 0, "ms": 1000.0, "queue": [], "ups": [], "dir": "", "shots": 0, "last": 0, "mx": 0, "my": 0, "all": 0, "blank": 0, "on": 1, "shift": false, "ctrl": false, "alt": false, "names": []}
 
 # The real builtins, kept before the names below shadow them.
 _gfxdr_present is gfx_present
@@ -243,13 +243,17 @@ define gfx_image_draw(args) as:
 # Pixels read back from a frame that was not drawn would be old ones.
 define _gfxdr_need(name) as:
     if GFX_DRIVE.on != 1:
-        throw of f"gfx_drive: {name} at frame {GFX_DRIVE.frame + 1}, which has no picture and was not drawn; draw every frame (drive.sh -a)"
+        throw of f"gfx_drive: {name} at frame {GFX_DRIVE.frame + 1}, which has no picture and was not drawn; draw every frame (drive.sh -a), or have it read black there (-b)"
 
 define gfx_image_capture(args) as:
     _gfxdr_need of "gfx_image_capture"
     return _gfxdr_image_capture of args
 
+# A program may read a pixel only to wait until everything is painted. It can be
+# told that an undrawn frame is black; the pixels themselves are never old ones.
 define gfx_read(args) as:
+    if GFX_DRIVE.blank == 1 and GFX_DRIVE.on != 1:
+        return [0, 0, 0]
     _gfxdr_need of "gfx_read"
     return _gfxdr_read of args
 

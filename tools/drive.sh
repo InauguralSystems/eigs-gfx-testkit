@@ -12,6 +12,8 @@
 #   -e BINARY  the EigenScript to run (default: $EIGENSCRIPT, then `eigenscript`)
 #   -a         draw every frame, not only the ones with a picture; needed when
 #              the program paints over the last frame or reads pixels back
+#   -b         a pixel read from a frame that is not drawn is black, for a
+#              program that reads one only to wait until everything is painted
 #   -r SEED    the random seed (default 1), so a tape replays the same game
 #   -k DIR     keep what the program writes in DIR, and begin with what is there:
 #              two runs with the same DIR are two starts of the same program
@@ -34,11 +36,11 @@ usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 die() { echo "drive.sh: $*" >&2; exit 2; }
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-TAPE= OUT=drive-out KEEP= SIZE=1280x800 LIMIT=60 QUIET=0 ALL=0 SEED=1 BIN=${EIGENSCRIPT:-eigenscript}
-while getopts "t:o:s:l:e:r:k:aqh" opt; do
+TAPE= OUT=drive-out KEEP= SIZE=1280x800 LIMIT=60 QUIET=0 ALL=0 BLANK=0 SEED=1 BIN=${EIGENSCRIPT:-eigenscript}
+while getopts "t:o:s:l:e:r:k:abqh" opt; do
     case $opt in
         t) TAPE=$OPTARG ;; o) OUT=$OPTARG ;; s) SIZE=$OPTARG ;; l) LIMIT=$OPTARG ;;
-        e) BIN=$OPTARG ;; a) ALL=1 ;; r) SEED=$OPTARG ;; k) KEEP=$OPTARG ;; q) QUIET=1 ;; *) usage ;;
+        e) BIN=$OPTARG ;; a) ALL=1 ;; b) BLANK=1 ;; r) SEED=$OPTARG ;; k) KEEP=$OPTARG ;; q) QUIET=1 ;; *) usage ;;
     esac
 done
 shift $((OPTIND - 1))
@@ -93,8 +95,8 @@ while IFS= read -r link; do
 done <"$WORK/links"
 [ -z "$KEEP" ] || cp -Rp "$KEEP/." "$WORK/app/"
 if [ -n "$TAPE" ]; then cp "$TAPE" "$WORK/tape"; else printf '1 shot\n2 quit\n' >"$WORK/tape"; fi
-printf 'load_file of "%s"\nseed_random of %s\nGFX_DRIVE.all is %s\ngfx_drive_tape of (read_text of "%s")\nload_file of "%s"\n' \
-    "$HERE/gfx_drive.eigs" "$SEED" "$ALL" "$WORK/tape" "${PROG#"${ROOT%/}/"}" >"$WORK/app/.gfx_drive_main.eigs"
+printf 'load_file of "%s"\nseed_random of %s\nGFX_DRIVE.all is %s\nGFX_DRIVE.blank is %s\ngfx_drive_tape of (read_text of "%s")\nload_file of "%s"\n' \
+    "$HERE/gfx_drive.eigs" "$SEED" "$ALL" "$BLANK" "$WORK/tape" "${PROG#"${ROOT%/}/"}" >"$WORK/app/.gfx_drive_main.eigs"
 
 mkfifo "$WORK/display"
 Xvfb -displayfd 3 -screen 0 "${SIZE}x24" -nolisten tcp 3>"$WORK/display" >"$WORK/xvfb.log" 2>&1 &

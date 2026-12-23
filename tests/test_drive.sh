@@ -45,6 +45,7 @@ drive seed7 "$STORY" -r 7 "$APP" &
 wait
 drive reads '5 shot a\n9 quit\n' "$APP" read &
 drive reads_all '5 shot a\n9 quit\n' -a "$APP" read &
+drive reads_black '5 shot a\n9 quit\n' -b "$APP" read &
 drive fails '5 shot a\n9 quit\n' "$APP" fail &
 drive early '5 quit\n90 shot never\n' "$APP" &
 drive deep '5 shot a\n9 quit\n' "$DEEP" &
@@ -90,6 +91,7 @@ want "the same seed rolls the same dice" "$(dice story)" "$(dice again)"
 if [ "$(dice story)" != "$(dice seed7)" ]; then ok "another seed rolls others"; else no "another seed rolls others" "both $(dice story)"; fi
 want "reading pixels of an undrawn frame is refused" "$(cat "$T/reads.rc") $(says reads 'gfx_read at frame 2, which has no picture and was not drawn')" "1 yes"
 want "and allowed when every frame is drawn" "$(cat "$T/reads_all.rc")" 0
+want "or when it may be black where nothing was drawn" "$(cat "$T/reads_black.rc") $(says reads_black 'read 0,0,40 0,0,0')" "0 yes"
 want "a program that fails is a failure" "$(cat "$T/fails.rc") $(says fails 'the program failed')" "1 yes"
 want "a picture that was never taken is a failure" "$(cat "$T/early.rc") $(says early '0 of 1 picture')" "3 yes"
 want "a program in a subfolder reads files from its project's root" "$(cat "$T/deep.rc") $(says deep 'deep: done') $(pixel "$T/deep/01-a.png" 5 5)" "0 yes 120,0,0"

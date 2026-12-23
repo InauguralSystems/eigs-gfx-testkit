@@ -19,6 +19,7 @@ FAULTS = [
     ("clock-runs-double", "gfx_drive.eigs", "d.ms is d.ms + 1.0", "d.ms is d.ms + 2.0", DRIVE),
     ("real-clock", "gfx_drive.eigs", "return floor of GFX_DRIVE.ms", "return floor of ((clock_ns_real of null) / 1000000)", DRIVE),
     ("stale-pixels-allowed", "gfx_drive.eigs", '_gfxdr_need of "gfx_read"', "d is 0", DRIVE),
+    ("black-where-something-was-drawn", "gfx_drive.eigs", "GFX_DRIVE.blank == 1 and GFX_DRIVE.on != 1", "GFX_DRIVE.blank == 1", DRIVE),
     ("seed-ignored", "tools/drive.sh", '"$SEED" "$ALL"', '1 "$ALL"', DRIVE),
     ("root-not-looked-for", "tools/drive.sh", '[ ! -f "$ROOT/eigs.json" ]; do', "false; do", DRIVE),
     ("missing-picture-ignored", "tools/drive.sh", "then rc=3; fi", "then rc=0; fi", DRIVE),
