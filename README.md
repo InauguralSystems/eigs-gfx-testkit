@@ -165,6 +165,7 @@ FAULTS = [                   # name, file, the text there, what takes its place,
 ```sh
 python3 tools/plant.py tests/faults.py                    # all of them, four at a time
 python3 tools/plant.py tests/faults.py "gravity pulls up" # just this one
+python3 tools/plant.py tests/faults.py --lands            # does each still find its text?
 ```
 
 Every test first runs without a fault, because one that is red already would
@@ -172,6 +173,9 @@ Every test first runs without a fault, because one that is red already would
 is no longer in the file exactly once, the test stopped without a failed
 check, or it ran out of time. A broken one says nothing about the test, so it
 has an exit code of its own (2; a missed one gives 1).
+
+A list goes stale when the code moves on, and nobody sees it until the list is
+run. `--lands` runs no test and takes no time, so it can stand beside the linter.
 
 ## Run CI's steps before the push
 

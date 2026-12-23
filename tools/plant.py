@@ -3,6 +3,7 @@
 there, and see whether it notices.
 
   plant.py FAULTS.py [name ...] [--jobs 4] [--timeout 300]
+  plant.py FAULTS.py --lands
 
 FAULTS.py lies in the project and defines
 
@@ -26,6 +27,10 @@ each fault ends in one of three ways:
 
 Ends with 0 if every fault was caught, 1 if one was missed, and 2 if one is
 broken or there was nothing to do.
+
+A list goes stale when the code moves on, and nobody sees it until the list is
+run. --lands runs no test and only asks whether every fault still finds its
+text, which takes no time: put it beside your linter.
 """
 import argparse
 import collections
@@ -54,6 +59,18 @@ def copy_project(root, files, to):
             shutil.copy2(src, dst, follow_symlinks=False)
 
 
+def planted(folder, file, old, new):
+    """What is in the file once the fault is in it, or None and why not."""
+    path = os.path.join(folder, file)
+    if not os.path.isfile(path):
+        return None, f"there is no {file}"
+    with open(path, encoding="utf-8", newline="") as f:
+        text = f.read()
+    if text.count(old) != 1 or old == new:
+        return None, f"the text to replace is in {file} {text.count(old)} times, not once"
+    return text.replace(old, new), None
+
+
 def run(test, folder, timeout):
     """The exit code and what was printed; no code when time ran out."""
     p = subprocess.Popen(["bash", "-c", test], cwd=folder, text=True, errors="replace", stdin=subprocess.DEVNULL,
@@ -72,6 +89,7 @@ def main():
     a.add_argument("names", nargs="*")
     a.add_argument("--jobs", type=int, default=4)
     a.add_argument("--timeout", type=float, default=300)
+    a.add_argument("--lands", action="store_true")
     o = a.parse_args()
 
     sys.dont_write_bytecode = True
@@ -98,6 +116,16 @@ def main():
                            capture_output=True, text=True, check=True).stdout.split("\0")
     files = sorted(set(files) - {""})
 
+    if o.lands:
+        lost = 0
+        for name, file, old, new, _ in faults:
+            why = planted(root, file, old, new)[1] if file in files else f"there is no {file}"
+            if why:
+                lost += 1
+                print(f"BROKEN  {name}: {why}")
+        print(f"plant: {len(faults) - lost} of {len(faults)} faults find their text; no test was run")
+        sys.exit(2 if lost else 0)
+
     def control(test):
         with tempfile.TemporaryDirectory() as d:
             copy_project(root, files, d)
@@ -109,15 +137,11 @@ def main():
             return "BROKEN", "the test is red without the fault"
         with tempfile.TemporaryDirectory() as d:
             copy_project(root, files, d)
-            path = os.path.join(d, file)
-            if not os.path.isfile(path):
-                return "BROKEN", f"there is no {file}"
-            with open(path, encoding="utf-8", newline="") as f:
-                text = f.read()
-            if text.count(old) != 1 or old == new:
-                return "BROKEN", f"the text to replace is in {file} {text.count(old)} times, not once"
-            with open(path, "w", encoding="utf-8", newline="") as f:
-                f.write(text.replace(old, new))
+            text, why = planted(d, file, old, new)
+            if why:
+                return "BROKEN", why
+            with open(os.path.join(d, file), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
             out, code = run(test, d, o.timeout)
         if code is None:
             return "BROKEN", f"no answer after {o.timeout:g} s"

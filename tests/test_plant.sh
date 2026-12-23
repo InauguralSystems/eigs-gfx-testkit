@@ -32,6 +32,7 @@ FAULTS = [
     ("nowhere", "numbers.sh", "z=1", "z=7", "bash test.sh"),
     ("in two places", "numbers.sh", "=", ":", "bash test.sh"),
     ("no such file", "letters.sh", "a", "b", "bash test.sh"),
+    ("in an ignored file", "ignored.txt", "junk", "gold", "bash test.sh"),
     ("stops for another reason", "test.sh", ". ./numbers.sh", "exit 5", "bash test.sh"),
     ("hangs", "numbers.sh", "a=1", "a=1; sleep 20", "bash test.sh"),
     ("red already", "numbers.sh", "a=1", "a=7", "echo CHECK FAILED; false"),
@@ -43,15 +44,20 @@ row() { grep -c "^$1  $2: " out; }
 check "a fault the test looks for is caught" 1 "$(row caught seen)"
 check "and the line that says so is shown" 1 "$(grep -c '^caught  seen: CHECK FAILED: a is 7$' out)"
 check "one it does not look at is missed" 1 "$(row MISSED 'not looked at')"
-for name in nowhere "in two places" "no such file" "stops for another reason" hangs "red already"; do
+for name in nowhere "in two places" "no such file" "in an ignored file" "stops for another reason" hangs "red already"; do
     check "nothing is claimed about '$name'" 1 "$(row BROKEN "$name")"
 done
-check "every fault has its line and is counted" "plant: 8 faults, 1 caught, 1 missed, 6 broken (3 tests run without a fault first)" "$(tail -1 out)"
+check "every fault has its line and is counted" "plant: 9 faults, 1 caught, 1 missed, 7 broken (3 tests run without a fault first)" "$(tail -1 out)"
 check "something broken: exit 2" 2 $rc
 python3 "$PLANT" faults.py seen "not looked at" >out; check "one missed: exit 1" 1 $?
 python3 "$PLANT" faults.py seen >out; check "all caught: exit 0" 0 $?
 check "only the one asked for ran" "plant: 1 fault, 1 caught, 0 missed, 0 broken (1 test run without a fault first)" "$(tail -1 out)"
 python3 "$PLANT" faults.py sen >out; check "a name that is not there: exit 2" 2 $?
+# a list that went stale is found without running a test
+python3 "$PLANT" faults.py --lands >out; check "a stale list: exit 2" 2 $?
+check "it names the faults that find nothing, and no other" "in an ignored file, in two places, no such file, nowhere" "$(sed -n 's/^BROKEN  \(.*\): .*/\1/p' out | sort | paste -sd, | sed 's/,/, /g')"
+check "and counts the rest" "plant: 5 of 9 faults find their text; no test was run" "$(tail -1 out)"
+python3 "$PLANT" faults.py --lands "red already" hangs >out; check "all of them land: exit 0" 0 $?
 printf 'RED = "x"\nFAULTS = []\n' >none.py
 python3 "$PLANT" none.py >out; check "no faults at all: exit 2" 2 $?
 rm none.py out
