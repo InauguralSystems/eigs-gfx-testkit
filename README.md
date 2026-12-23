@@ -13,6 +13,7 @@ programs that draw.
 | convert, tile, compare and measure those pictures | `tools/frames.py` | no |
 | learn whether a test can fail at all | `tools/plant.py` | no |
 | run what CI will run, before the push | `tools/ci_steps.py` | no |
+| find names that the files of a program take from each other | `tools/shared_names.py` | no |
 
 ## Headless stubs
 
@@ -190,6 +191,29 @@ two things that make a local run green and CI red. The `runCmd` of
 `devcontainers/ci` counts as a command. What it cannot work out (`${{ }}`,
 other shells) it refuses, and a job in which nothing ran is not a pass.
 
+## Give every name one meaning
+
+Files loaded with `load_file` share one scope. If a test has a helper of the
+same name as a function of the program it tests, the helper replaces it
+([EigenScript#3239](https://github.com/InauguralSystems/EigenScript/issues/3239)).
+If a function sets a name of another file, the program goes on with the old value
+([EigenScript#3234](https://github.com/InauguralSystems/EigenScript/issues/3234)).
+Neither says a word, and the linter reads one file at a time.
+
+```sh
+python3 tools/shared_names.py                      # every .eigs file in git here
+python3 tools/shared_names.py tests/test_step.eigs # one program and what it loads
+```
+
+```
+tests/test_step.eigs:13: this toss replaces the one of src/scene.eigs:94
+tests/test_step.eigs:31: faster sets SPEED, which belongs to src/rules.eigs:4 and does not change. Is it `local`?
+```
+
+It takes a fraction of a second, so it can stand beside the linter. Where a file
+means to replace a value, a remark on that line says why, and is refused once it
+has become idle: `WIDTH is 320    # replaces: the test draws into a small window`.
+
 ## Consume
 
 ```sh
@@ -291,6 +315,7 @@ bash tests/test_drive.sh                  # drive.sh end to end (needs Xvfb and 
 bash tests/plant_drop.sh                  # each stub planted to drop its call; tests must go red
 bash tests/test_plant.sh                  # plant.py on a small project that fools its test in every way
 bash tests/test_ci_steps.sh               # ci_steps.py on a workflow for every case
+bash tests/test_shared_names.sh           # shared_names.py on a project with a name of every kind
 python3 tools/plant.py tests/faults_tools.py  # faults planted in the tools; tests must go red
 bash tools/check_tmp_eigs_json.sh         # TMP plants mention eigs.json (EigenScript #1106)
 ```

@@ -63,10 +63,12 @@ jobs:
       - name: Driver, end to end
         run: bash tests/test_drive.sh
 
-      - name: Fault runner and CI replay
+      - name: Fault runner, CI replay and name check
         run: |
           bash tests/test_plant.sh
           bash tests/test_ci_steps.sh
+          bash tests/test_shared_names.sh
+          python3 tools/shared_names.py
 
       - name: Planted faults (tools; tests must go red)
         run: python3 tools/plant.py tests/faults_tools.py

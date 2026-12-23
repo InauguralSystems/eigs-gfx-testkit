@@ -10,6 +10,7 @@ LAYOUT = '"$EIGENSCRIPT" tests/test_gfx_layout.eigs'
 COST = '"$EIGENSCRIPT" tests/test_gfx_cost.eigs'
 PAINT = '"$EIGENSCRIPT" tests/test_gfx_paint.eigs'
 PNG = "bash tests/test_gfx_png.sh"
+NAMES = "bash tests/test_shared_names.sh"
 
 FAULTS = [
     ("key-never-released", "gfx_drive.eigs", '_gfxdr_key of ["keyup", d.ups[k][1]]', "d.mx is d.mx", DRIVE),
@@ -57,5 +58,25 @@ FAULTS = [
     ("codes-too-long", "gfx_png.eigs", "if longest <= top:", "if longest <= 99:", PNG),
     ("adler-wrong", "gfx_png.eigs", "s2 is s2 + s1", "s2 is s2 + 1", PNG),
     ("compression-lost", "gfx_png.eigs", "tries < 8", "tries < 0", PNG),
+    ("words-in-a-text-count", "tools/shared_names.py", "lambda m: re.sub(r\"[^\\n]\", \" \", m[0]), text)", "lambda m: m[0], text)", NAMES),
+    ("a-long-list-is-many-lines", "tools/shared_names.py", "depth += sum(line.count(c) for c in \"([{\")", "depth += 0 * sum(line.count(c) for c in \"([{\")", NAMES),
+    ("a-question-is-a-name", "tools/shared_names.py", " and q[1] not in QUESTIONS", "", NAMES),
+    ("a-parameter-is-not-its-own", "tools/shared_names.py", 'own |= {define[1], *re.findall(r"(?:^|,)\\s*(\\w+)", define[2] or "")}', "own |= {define[1]}", NAMES),
+    ("a-local-is-not-its-own", "tools/shared_names.py", 're.findall(r"\\blocal\\s+(\\w+)|', 're.findall(r"\\bnever\\s+(\\w+)|', NAMES),
+    ("a-function-never-ends", "tools/shared_names.py", "if function and indent <= function[1]:", "if False:", NAMES),
+    ("a-function-inside-ends-it", "tools/shared_names.py", "if define and not function:", "if define:", NAMES),
+    ("what-is-set-in-vain-unseen", "tools/shared_names.py", "if there and len(there) == len(bound[name]):", "if False:", NAMES),
+    ("adding-is-no-setting", "tools/shared_names.py", "(?:is\\b|[-+*/%]=)", "(?:is\\b)", NAMES),
+    ("its-own-file-is-another", "tools/shared_names.py", "if there and len(there) == len(bound[name]):", "if there or name in bound:", NAMES),
+    ("names-of-a-list-missed", "tools/shared_names.py", 're.findall(r"\\w+", q[1])]', "[]]", NAMES),
+    ("twice-in-a-file-unseen", "tools/shared_names.py", 'there == path and "define" not in (was, kind)', "there == path", NAMES),
+    ("a-value-set-again-found", "tools/shared_names.py", 'there == path and "define" not in (was, kind)', "False", NAMES),
+    ("runtime-not-followed", "tools/shared_names.py", "    if runtime:\n", "    if False:\n", NAMES),
+    ("runtime-judged", "tools/shared_names.py", "if k[0] not in OF_THE_RUNTIME", "if True", NAMES),
+    ("project-not-followed", "tools/shared_names.py", "            places.append(above)\n", "", NAMES),
+    ("missing-file-passes", "tools/shared_names.py", 'fail(f"{shown(path)}:{line} loads {name}, which is not there")', "continue", NAMES),
+    ("unwritten-path-passes", "tools/shared_names.py", 'fail(f"{shown(path)}:{number} loads a file whose name is not written out")', "continue", NAMES),
+    ("idle-remark-passes", "tools/shared_names.py", "if (path, line) not in used:", "if False:", NAMES),
+    ("remark-without-a-reason", "tools/shared_names.py", 'replaces:\\s*\\S")', 'replaces:")', NAMES),
     ("new-frame-ignored", "gfx_layout.eigs", 'seen is []\n        elif', 'seen is seen\n        elif', LAYOUT),
 ]
