@@ -60,6 +60,11 @@ check "and counts the rest" "plant: 5 of 9 faults find their text; no test was r
 python3 "$PLANT" faults.py --lands "red already" hangs >out; check "all of them land: exit 0" 0 $?
 printf 'RED = "x"\nFAULTS = []\n' >none.py
 python3 "$PLANT" none.py >out; check "no faults at all: exit 2" 2 $?
+echo 'RED = "x' >none.py
+python3 "$PLANT" none.py >out 2>&1; check "a list that cannot be read: exit 2" 2 $?
+# git refuses a folder that belongs to somebody else, as in many a container
+GIT_TEST_ASSUME_DIFFERENT_OWNER=1 python3 "$PLANT" faults.py --lands >out; check "git refuses: exit 2" 2 $?
+check "and it is git that says why" 1 "$(grep -c 'dubious ownership' out)"
 rm none.py out
 check "the project is as it was" "$before" "$(cat ./*.* .gitignore | cksum)"
 [ $bad = 0 ] && echo "plant: all passed"

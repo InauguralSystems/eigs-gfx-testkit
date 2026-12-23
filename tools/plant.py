@@ -43,6 +43,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import traceback
 
 
 def fail(why):
@@ -110,7 +111,7 @@ def main():
     here = os.path.dirname(os.path.abspath(o.faults))
     git = subprocess.run(["git", "-C", here, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if git.returncode:
-        fail(f"{here} is not in a git repository")
+        fail(f"git does not list the files here. {git.stderr.strip()}")
     root = git.stdout.strip()
     files = subprocess.run(["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                            capture_output=True, text=True, check=True).stdout.split("\0")
@@ -168,4 +169,9 @@ def main():
     sys.exit(2 if ended["BROKEN"] else 1 if ended["MISSED"] else 0)
 
 
-main()
+try:
+    main()
+except Exception:
+    # a crash is not a fault that was missed
+    traceback.print_exc()
+    sys.exit(2)
