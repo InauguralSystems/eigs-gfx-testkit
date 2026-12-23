@@ -105,6 +105,7 @@ starts() { grep -oE '^start [0-9]+' "$T/$1.out"; }
 want "what a program saves is gone after a run" "$(starts save1) $(starts save2) $(says save1 'wrote 2 file(s), gone now')" "start 8 start 8 yes"
 want "and named" "$(says save1 'notes/last saves/starts')" yes
 want "with -k the next run finds it" "$(starts save3) $(cat "$T/kept/saves/starts") $(says save3 "kept in $T/kept")" "start 9 9 yes"
+want "and what it renames there is renamed" "$(cd "$T/kept" && find . -type f | sort | tr '\n' ' ')$(says save3 'notes/older saves/starts')" "./notes/older ./saves/starts yes"
 want "a link out of the project can be read through" "$(cat "$T/link.rc") $(says link 'deep: done')" "0 yes"
 want "but not written through" "$(starts link_save) $(cat "$T/shared/saves/starts")" "start 8 7"
 DRIVE_COPY_MB=0 "$KIT/tools/drive.sh" -o "$T/big" "$APP" >"$T/big.out" 2>&1

@@ -16,8 +16,9 @@
 #              program that reads one only to wait until everything is painted
 #   -r SEED    the random seed (default 1), so a tape replays the same game
 #   -k DIR     keep what the program writes in DIR, and begin with what is there:
-#              two runs with the same DIR are two starts of the same program
-#              (a file that it deletes comes back)
+#              two runs with the same DIR are two starts of the same program.
+#              A file of DIR that it deletes or renames is gone from DIR, too;
+#              one of the project comes back
 #   -q         do not repeat the program's own output
 #
 # The program runs from its project's root, the nearest folder at or above it
@@ -93,7 +94,12 @@ while IFS= read -r link; do
     esac
     if [ -e "$from" ]; then rm "$link"; cp -RLp "$from" "$link"; fi
 done <"$WORK/links"
-[ -z "$KEEP" ] || cp -Rp "$KEEP/." "$WORK/app/"
+files_in() { (cd "$1" && find . -type f | sed 's|^\./||' | LC_ALL=C sort); }
+: >"$WORK/kept"
+if [ -n "$KEEP" ]; then
+    files_in "$KEEP" >"$WORK/kept"
+    cp -Rp "$KEEP/." "$WORK/app/"
+fi
 if [ -n "$TAPE" ]; then cp "$TAPE" "$WORK/tape"; else printf '1 shot\n2 quit\n' >"$WORK/tape"; fi
 printf 'load_file of "%s"\nseed_random of %s\nGFX_DRIVE.all is %s\nGFX_DRIVE.blank is %s\ngfx_drive_tape of (read_text of "%s")\nload_file of "%s"\n' \
     "$HERE/gfx_drive.eigs" "$SEED" "$ALL" "$BLANK" "$WORK/tape" "${PROG#"${ROOT%/}/"}" >"$WORK/app/.gfx_drive_main.eigs"
@@ -104,6 +110,7 @@ XPID=$!
 read -r -t 20 DISPLAY_NUMBER <"$WORK/display" || die "Xvfb did not start: $(tail -1 "$WORK/xvfb.log")"
 
 rc=0
+files_in "$WORK/app" >"$WORK/had"
 touch "$WORK/began"
 (
     cd "$WORK/app"
@@ -124,7 +131,14 @@ want=$(grep -cE '^[[:space:]]*[+0-9]+[[:space:]]+shot([[:space:]]|$)' "$WORK/tap
 if [ ${#shots[@]} -gt 1 ]; then
     python3 "$HERE/tools/frames.py" sheet "$OUT/sheet.png" "${shots[@]}" >/dev/null
 fi
-wrote=$(cd "$WORK/app" && find . -type f -newer "$WORK/began" | sed 's|^\./||' | sort)
+# a file that was renamed is as old as before: a new name counts as written
+wrote=$({
+    cd "$WORK/app" && find . -type f -newer "$WORK/began" | sed 's|^\./||'
+    files_in "$WORK/app" | LC_ALL=C comm -13 "$WORK/had" -
+} | sort -u)
+while IFS= read -r f; do
+    [ -e "$WORK/app/$f" ] || rm -f "$KEEP/$f"
+done <"$WORK/kept"
 if [ -n "$wrote" ]; then
     where="gone now; -k DIR keeps them for the next run"
     if [ -n "$KEEP" ]; then
