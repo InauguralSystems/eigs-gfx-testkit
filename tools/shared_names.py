@@ -69,7 +69,8 @@ class File:
     lines that say why something is replaced."""
 
     def __init__(self, path):
-        text = open(path, encoding="utf-8").read()
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
         # the same text without what is inside strings and comments
         bare = re.sub(r'"(?:\\.|[^"\\])*"|#[^\n]*', lambda m: re.sub(r"[^\n]", " ", m[0]), text)
         self.does, self.sets = [], []

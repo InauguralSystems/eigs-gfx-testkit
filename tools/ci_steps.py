@@ -37,9 +37,14 @@ def fail(why):
     sys.exit(2)
 
 
+def text_of(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
 def words_of(path):
     """What steps left in $GITHUB_ENV: NAME=value, or NAME<<END ... END."""
-    got, lines = {}, iter(open(path, encoding="utf-8").read().splitlines())
+    got, lines = {}, iter(text_of(path).splitlines())
     for line in lines:
         name, eq, value = line.partition("=")
         if "<<" in name:
@@ -84,7 +89,7 @@ def main():
         path = os.path.join(d, o.workflow)
         if not os.path.isfile(path):
             fail(f"{o.rev} has no {o.workflow}")
-        flow = yaml.safe_load(open(path, encoding="utf-8"))
+        flow = yaml.safe_load(text_of(path))
         jobs = flow["jobs"]
         if not o.job and len(jobs) > 1:
             fail(f"which job? {', '.join(jobs)}")
@@ -123,7 +128,7 @@ def main():
             if o.list:
                 print(f"would    {name}{note}")
                 continue
-            path_now = os.pathsep.join([*open(kept["GITHUB_PATH"]).read().split("\n")[:-1], os.environ["PATH"]])
+            path_now = os.pathsep.join([*text_of(kept["GITHUB_PATH"]).split("\n")[:-1], os.environ["PATH"]])
             all_env = {**os.environ, "CI": "true", "RUNNER_TEMP": temp, **kept, "PATH": path_now, **env, **words_of(kept["GITHUB_ENV"]), **said}
             t = time.time()
             r = subprocess.run([shell, "-e", "-c", run], cwd=os.path.join(d, step.get("working-directory", "")), env=all_env, text=True,
