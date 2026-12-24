@@ -15,11 +15,16 @@ PLANT = "bash tests/test_plant.sh"
 STATS = '"$EIGENSCRIPT" tests/test_run_stats.eigs'
 WHAT_IF = "bash tests/test_what_if.sh"
 SMOKE = "bash tests/test_smoke.sh"
+COVERAGE = "bash tests/coverage.sh"
 
 FAULTS = [
     ("key-never-released", "gfx_drive.eigs", '_gfxdr_key of ["keyup", d.ups[k][1]]', "d.mx is d.mx", DRIVE),
     ("pointer-swapped", "gfx_drive.eigs", '{"type": "mousedown", "button": button, "x": x, "y": y}', '{"type": "mousedown", "button": button, "x": y, "y": x}', DRIVE),
     ("shift-not-sent", "gfx_drive.eigs", "event.shift is GFX_DRIVE.shift", "event.shift is false", DRIVE),
+    ("any-key-accepted", "gfx_drive.eigs", "if (list_contains of [_GFXDR_KEY_VERBS, verb]) and not (has_key of [_GFXDR_KEYS, words[2]]):", "if false:", DRIVE),
+    ("shift-has-a-name", "gfx_drive.eigs", '        name is ""\n', "        name is key\n", DRIVE),
+    ("key-number-lost", "gfx_drive.eigs", '"scancode": _GFXDR_KEYS[key]', '"scancode": 0', DRIVE),
+    ("key-misnamed", "gfx_drive.eigs", '"pageup": 75', '"pgup": 75', COVERAGE),
     ("draws-one-frame-late", "gfx_drive.eigs", "d.steps[j].frame <= d.frame + 1", "d.steps[j].frame <= d.frame", DRIVE),
     ("clock-runs-double", "gfx_drive.eigs", "d.ms is d.ms + 1.0", "d.ms is d.ms + 2.0", DRIVE),
     ("real-clock", "gfx_drive.eigs", "return floor of GFX_DRIVE.ms", "return floor of ((clock_ns_real of null) / 1000000)", DRIVE),

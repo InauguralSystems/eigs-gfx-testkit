@@ -117,7 +117,7 @@ from the step above) and what happens then.
 
 ```
 2 shot menu
-+5 key enter
++5 key return
 +20 hold w 90
 +100 click 480 300
 +2 shot fighting
@@ -126,6 +126,10 @@ from the step above) and what happens then.
 
 The verbs are `key`, `hold`, `down`, `up`, `click`, `press`, `release`,
 `move`, `wheel`, `resize`, `shot` and `quit`; `gfx_drive.eigs` describes each.
+Keys are called what the runtime calls them (Enter is `return`), and a tape with
+any other name is refused: a key that does nothing would look like a program that
+ignores it.
+
 `pictures/` gets one PNG a `shot` and, when there are several, `sheet.png`
 with all of them.
 
@@ -356,7 +360,7 @@ prove what the user sees (EigenScript#599).
 ```sh
 eigenscript tests/test_gfx_testkit.eigs   # unit tests, every stub
 bash tests/test_smoke.sh                  # installed as this README says, with every example in it
-bash tests/coverage.sh                    # every gfx_* builtin the runtime has is stubbed
+bash tests/coverage.sh                    # every gfx_* builtin the runtime has is stubbed, and a tape's keys have its names
 eigenscript tests/test_gfx_layout.eigs    # each layout rule, broken and kept
 eigenscript tests/test_gfx_cost.eigs      # counts against figures worked out by hand
 eigenscript tests/test_gfx_paint.eigs     # areas and mixed colours, the same way

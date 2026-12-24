@@ -55,6 +55,8 @@ drive verb '# a comment\n5 jump\n' "$APP" &
 drive order '9 quit\n5 key a\n' "$APP" &
 drive number '5 click 10 ten\n' "$APP" &
 drive count '5 click 10\n' "$APP" &
+drive key '5 key a\n+1 hold enter 3\n9 quit\n' "$APP" &
+drive readme "$(sed -n '/^2 shot menu$/,/^```$/p' README.md | sed '$d')\n" "$APP" &
 drive hangs '5 shot a\n9 quit\n' -l 2 "$APP" hang &
 wait
 
@@ -80,7 +82,7 @@ want "the square starts at 20" "$(pixel "$T/story/01-start.png" 21 50) $(pixel "
 want "holding a key for 30 frames moves it 30" "$(pixel "$T/story/02-moved.png" 49 50) $(pixel "$T/story/02-moved.png" 50 50) $(pixel "$T/story/02-moved.png" 69 50) $(pixel "$T/story/02-moved.png" 70 50)" "0,0,40 0,200,0 0,200,0 0,0,40"
 want "a click arrives" "$(pixel "$T/story/03-clicked.png" 55 50)" "255,200,0"
 want "a resize arrives" "$(pixel "$T/story/04-narrow.png" 79 112) $(pixel "$T/story/04-narrow.png" 90 112)" "200,200,200 0,0,40"
-want "the program heard every step once" "$(grep -E 'pressed|shifted|wheel' "$T/story.out" | tr '\n' ' ')" "pressed at 30,50 shifted wheel -2 "
+want "the program heard every step once" "$(grep -E 'pressed|shifted|wheel|key' "$T/story.out" | tr '\n' ' ')" "pressed at 30,50 key '' 225 shifted wheel -2 "
 # quit falls on frame 253, is heard while frame 254 is made, and each frame is
 # 1 ms of drawing and the 15 ms the program asks to wait: 254 * 16
 want "time is 16 ms a frame" "$(grep -oE 'after [0-9]+ ms' "$T/story.out")" "after 4064 ms"
@@ -102,6 +104,8 @@ want "a program in a subfolder reads files from its project's root" "$(cat "$T/d
 want "an unknown verb is named by line" "$(cat "$T/verb.rc") $(says verb "tape line 2: no verb 'jump'")" "1 yes"
 want "steps out of order are named by line" "$(cat "$T/order.rc") $(says order 'tape line 2: frame 5 is before frame 9')" "1 yes"
 want "a word that is not a number is named by line" "$(cat "$T/number.rc") $(says number "tape line 1: 'ten' is not a number")" "1 yes"
+want "a key the runtime does not know is named by line" "$(cat "$T/key.rc") $(says key "tape line 2: no key 'enter'")" "1 yes"
+want "the tape in the README is played" "$(cat "$T/readme.rc") $(ls "$T/readme" | tr '\n' ' ')$(grep -E 'pressed|key' "$T/readme.out" | tr '\n' ' ')" "0 01-menu.png 02-fighting.png sheet.png key 'return' 40 key 'w' 26 pressed at 480,300 "
 want "a missing word is named by line" "$(cat "$T/count.rc") $(says count "tape line 1: 'click' takes 2 to 3")" "1 yes"
 "$KIT/tools/drive.sh" -o "$T/story" "$APP" >"$T/reuse.out" 2>&1
 want "a used output directory is refused" "$? $(says reuse 'is not empty')" "2 yes"

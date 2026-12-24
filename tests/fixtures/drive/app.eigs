@@ -21,6 +21,8 @@ loop while running == 1:
             held is 0
         elif ev.type == "keydown" and ev.key == "s" and ev.shift:
             print of "shifted"
+        elif ev.type == "keydown" and ev.key != "s":
+            print of f"key '{ev.key}' {ev.scancode}"
         elif ev.type == "mousedown" and ev.button == 1:
             red is 255
             print of f"pressed at {ev.x},{ev.y}"

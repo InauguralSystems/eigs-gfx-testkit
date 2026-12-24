@@ -13,7 +13,7 @@
 #
 # Tape: one step a line, `<frame> <verb> ...`; a frame is one gfx_present.
 #
-#     10 key enter          press and release
+#     10 key return         press and release
 #     60 hold w 90          down now, up 90 frames later
 #     80 down shift         down until `up shift`
 #     120 click 480 300     move there, press and release the left button
@@ -25,6 +25,8 @@
 #
 # Blank lines and lines starting with # are skipped. A frame written +30
 # counts from the step above it. The program ends after the last step.
+# Keys have the names that the runtime gives them (_GFXDR_KEYS below), and no
+# others: Enter is `return`, Esc is `escape`.
 #
 # The clock moves only when the program draws or waits: 1 ms for each
 # gfx_present, and the time asked for by each gfx_delay. Every run of the
@@ -53,6 +55,20 @@ define _gfxdr_num(word, line_no) as:
         return num of word
     catch err:
         throw of f"gfx_drive: tape line {line_no}: '{word}' is not a number"
+
+# The runtime's name for each key, and the key's number (the event's `scancode`).
+# shift, ctrl and alt have no name there: a program that waits for `ev.key ==
+# "shift"` waits for ever, so here too it gets "" and the number, and `ev.shift`
+# with every event while the key is down. tests/coverage.sh compares this list
+# with the runtime's source.
+_GFXDR_KEYS is {"return": 40, "escape": 41, "backspace": 42, "tab": 43, "space": 44, "-": 45, "=": 46, "[": 47, "]": 48, "\\": 49, ";": 51, "'": 52, ",": 54, ".": 55, "/": 56, "capslock": 57, "insert": 73, "home": 74, "pageup": 75, "delete": 76, "end": 77, "pagedown": 78, "right": 79, "left": 80, "down": 81, "up": 82, "ctrl": 224, "shift": 225, "alt": 226}
+for _gfxdr_i in range of 26:
+    _GFXDR_KEYS[chr of (97 + _gfxdr_i)] is 4 + _gfxdr_i
+for _gfxdr_i in range of 10:
+    _GFXDR_KEYS["1234567890"[_gfxdr_i]] is 30 + _gfxdr_i
+for _gfxdr_i in range of 12:
+    _GFXDR_KEYS[f"f{_gfxdr_i + 1}"] is 58 + _gfxdr_i
+_GFXDR_KEY_VERBS is ["key", "hold", "down", "up"]
 
 # Words each verb takes after its frame and name: fewest, most.
 _GFXDR_ARGS is {"key": [1, 1], "hold": [2, 2], "down": [1, 1], "up": [1, 1], "click": [2, 3], "press": [2, 3], "release": [2, 3], "move": [2, 2], "wheel": [1, 1], "resize": [2, 2], "shot": [0, 1], "quit": [0, 0]}
@@ -84,6 +100,8 @@ define gfx_drive_tape(text) as:
                 throw of f"gfx_drive: tape line {line_no}: '{verb}' takes {range_ok[0]} to {range_ok[1]} word(s), got {given}"
             if frame < before:
                 throw of f"gfx_drive: tape line {line_no}: frame {frame} is before frame {before}"
+            if (list_contains of [_GFXDR_KEY_VERBS, verb]) and not (has_key of [_GFXDR_KEYS, words[2]]):
+                throw of f"gfx_drive: tape line {line_no}: no key '{words[2]}'; the names are the runtime's, such as return, escape, space, left, a, 1, f5 or shift"
             append of [steps, {"frame": frame, "verb": verb, "args": words[2:(len of words)], "line": line_no}]
             before is frame
     GFX_DRIVE.steps is steps
@@ -97,9 +115,11 @@ define _gfxdr_send(event) as:
     append of [GFX_DRIVE.queue, event]
 
 define _gfxdr_key(kind, key) as:
+    local name is key
     if key == "shift" or key == "ctrl" or key == "alt":
         GFX_DRIVE[key] is kind == "keydown"
-    _gfxdr_send of {"type": kind, "key": key, "scancode": 0}
+        name is ""
+    _gfxdr_send of {"type": kind, "key": name, "scancode": _GFXDR_KEYS[key]}
 
 define _gfxdr_aim(x, y) as:
     GFX_DRIVE.mx is x
