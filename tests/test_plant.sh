@@ -19,11 +19,14 @@ cat >test.sh <<'SH'
 [ ! -e ignored.txt ] || { echo "CHECK FAILED: an ignored file is here"; exit 1; }
 [ "$a" = 1 ] || { echo "CHECK FAILED: a is $a"; exit 1; }
 SH
-git add -A && git -c user.name=t -c user.email=t@localhost commit -qm small
+commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@localhost commit -qm small; }
+commit . || exit 2
 echo junk >ignored.txt
+# a package is a repository of its own, as eigenscript --pkg add makes them
+mkdir -p eigs_modules/pkg && git init -q eigs_modules/pkg && echo 'd=4' >eigs_modules/pkg/lib.sh && commit eigs_modules/pkg || exit 2
 # changed since the commit, and new: both belong to the project as it is now
 printf 'a=1\nb=2\nc=3\n' >numbers.sh
-echo 'grep -q c=3 numbers.sh && bash test.sh' >both.sh
+echo 'grep -q c=3 numbers.sh && [ -f eigs_modules/pkg/lib.sh ] && [ ! -e eigs_modules/pkg/.git ] && bash test.sh' >both.sh
 cat >faults.py <<'PY'
 RED = "^CHECK FAILED"
 FAULTS = [
@@ -36,6 +39,21 @@ FAULTS = [
     ("stops for another reason", "test.sh", ". ./numbers.sh", "exit 5", "bash test.sh"),
     ("hangs", "numbers.sh", "a=1", "a=1; sleep 20", "bash test.sh"),
     ("red already", "numbers.sh", "a=1", "a=7", "echo CHECK FAILED; false"),
+]
+PY
+# Neither of these ends when it is asked to, and each is hard to reach in its own
+# way: in a process group of its own, and in a session of its own.
+cat >group.sh <<'SH'
+timeout 40 bash -c 'echo $$ >"$MARKS/group"; trap : TERM; while :; do sleep 0.2; done'
+SH
+cat >session.sh <<'SH'
+python3 -c 'import os, time; os.setsid(); open(os.environ["MARKS"] + "/session", "w").write(str(os.getpid())); time.sleep(40)'
+SH
+cat >hang.py <<'PY'
+RED = "^CHECK FAILED"
+FAULTS = [
+    ("in a group", "numbers.sh", "a=1", ". ./group.sh", "bash test.sh"),
+    ("in a session", "numbers.sh", "a=1", ". ./session.sh", "bash test.sh"),
 ]
 PY
 before=$(cat ./*.* .gitignore | cksum)
@@ -53,6 +71,20 @@ python3 "$PLANT" faults.py seen "not looked at" >out; check "one missed: exit 1"
 python3 "$PLANT" faults.py seen >out; check "all caught: exit 0" 0 $?
 check "only the one asked for ran" "plant: 1 fault, 1 caught, 0 missed, 0 broken (1 test run without a fault first)" "$(tail -1 out)"
 python3 "$PLANT" faults.py sen >out; check "a name that is not there: exit 2" 2 $?
+# which of these tests would have noticed?
+python3 "$PLANT" faults.py seen --test "bash both.sh" --test "bash test.sh" --test true >out; check "another test in its place, and one that misses it: exit 1" 1 $?
+check "each is named" "caught  seen [bash both.sh], caught  seen [bash test.sh], MISSED  seen [true]" "$(sed -n 's/^\([a-zA-Z]*  seen \[.*\]\): .*/\1/p' out | paste -sd, | sed 's/,/, /g')"
+# a package that git does not ignore is one entry in its list, and a folder
+printf 'ignored.txt\neigs_modules\n' >.gitignore
+python3 "$PLANT" faults.py seen >out 2>&1; check "packages are there when git ignores them" 0 $?
+printf 'ignored.txt\n' >.gitignore
+
+mkdir "$T.marks"; SECONDS=0
+MARKS=$T.marks python3 "$PLANT" hang.py --timeout 2 --jobs 2 >out
+check "nobody waits for what does not end" yes "$([ $SECONDS -lt 20 ] && echo yes || echo "no, $SECONDS s")"
+check "and nothing is claimed about it" "2 2" "$(grep -c '^BROKEN  .*: no answer after 2 s' out) $(grep -c '^BROKEN' out)"
+check "what timeout started is gone" gone "$(kill -0 "$(cat "$T.marks/group")" 2>/dev/null && echo "still there" || echo gone)"
+kill -KILL "$(cat "$T.marks/session")" 2>/dev/null; rm -r "$T.marks"
 # a list that went stale is found without running a test
 python3 "$PLANT" faults.py --lands >out; check "a stale list: exit 2" 2 $?
 check "it names the faults that find nothing, and no other" "in an ignored file, in two places, no such file, nowhere" "$(sed -n 's/^BROKEN  \(.*\): .*/\1/p' out | sort | paste -sd, | sed 's/,/, /g')"

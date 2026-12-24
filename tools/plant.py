@@ -2,7 +2,7 @@
 """Can this test fail? Plant a fault in a copy of the project, run the test
 there, and see whether it notices.
 
-  plant.py FAULTS.py [name ...] [--jobs 4] [--timeout 300]
+  plant.py FAULTS.py [name ...] [--jobs 4] [--timeout 300] [--test COMMAND ...]
   plant.py FAULTS.py --lands
 
 FAULTS.py lies in the project and defines
@@ -15,7 +15,8 @@ FAULTS.py lies in the project and defines
 expression: what a test prints when one of its checks fails.
 
 A copy holds every file that git tracks, as it is now, and the new ones that
-git does not ignore, eigs.json included. The project itself is not touched.
+git does not ignore, eigs.json included; and the packages in eigs_modules/, which
+git often does ignore. The project itself is not touched.
 
 Every test first runs on a copy without a fault, and must pass there. Then
 each fault ends in one of three ways:
@@ -31,6 +32,9 @@ broken or there was nothing to do.
 A list goes stale when the code moves on, and nobody sees it until the list is
 run. --lands runs no test and only asks whether every fault still finds its
 text, which takes no time: put it beside your linter.
+
+--test puts another test in the place of the ones in the list, and can be given
+more than once: which of my tests would notice this fault?
 """
 import argparse
 import collections
@@ -54,8 +58,11 @@ def fail(why):
 def copy_project(root, files, to):
     for f in files:
         src, dst = os.path.join(root, f), os.path.join(to, f)
+        if os.path.isdir(src) and not os.path.islink(src):
+            # another repository inside this one: git lists it as one entry
+            shutil.copytree(src, dst, symlinks=True, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
         # git still lists a file that was just deleted
-        if os.path.lexists(src):
+        elif os.path.lexists(src):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(src, dst, follow_symlinks=False)
 
@@ -72,16 +79,32 @@ def planted(folder, file, old, new):
     return text.replace(old, new), None
 
 
+def end(session):
+    """Whatever a test started goes with it. Some programs make a group of their
+    own for what they start (timeout does), but they stay in the session."""
+    os.killpg(session, signal.SIGKILL)
+    for pid in [int(d) for d in os.listdir("/proc") if d.isdigit()] if os.path.isdir("/proc") else []:
+        try:
+            if os.getsid(pid) == session:
+                os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
 def run(test, folder, timeout):
-    """The exit code and what was printed; no code when time ran out."""
+    """What was printed and the exit code; no code when time ran out."""
     p = subprocess.Popen(["bash", "-c", test], cwd=folder, text=True, errors="replace", stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         return p.communicate(timeout=timeout)[0], p.returncode
     except subprocess.TimeoutExpired:
-        # whatever the test started goes with it
-        os.killpg(p.pid, signal.SIGKILL)
-        return p.communicate()[0], None
+        end(p.pid)
+        try:
+            return p.communicate(timeout=5)[0], None
+        except subprocess.TimeoutExpired:
+            # one with a session of its own holds on to the output: do not wait for it
+            p.stdout.close()
+            return "something that the test started is still running", None
 
 
 def main():
@@ -90,6 +113,7 @@ def main():
     a.add_argument("names", nargs="*")
     a.add_argument("--jobs", type=int, default=4)
     a.add_argument("--timeout", type=float, default=300)
+    a.add_argument("--test", action="append", default=[])
     a.add_argument("--lands", action="store_true")
     o = a.parse_args()
 
@@ -107,6 +131,8 @@ def main():
         fail(f"no fault is called {', '.join(sorted(unknown))}")
     if o.names:
         faults = [f for f in faults if f[0] in o.names]
+    if o.test:
+        faults = [(*f[:4], test) for f in faults for test in o.test]
 
     here = os.path.dirname(os.path.abspath(o.faults))
     git = subprocess.run(["git", "-C", here, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
@@ -116,6 +142,8 @@ def main():
     files = subprocess.run(["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                            capture_output=True, text=True, check=True).stdout.split("\0")
     files = sorted(set(files) - {""})
+    if os.path.isdir(os.path.join(root, "eigs_modules")):
+        files.append("eigs_modules")
 
     if o.lands:
         lost = 0
@@ -161,9 +189,9 @@ def main():
             if code != 0:
                 tail = "\n".join("    " + line for line in out.strip().splitlines()[-8:])
                 print(f"without a fault {'no answer from' if code is None else 'red'}: {test}\n{tail}", flush=True)
-        for (name, *_), (verdict, why) in zip(faults, pool.map(plant, faults)):
+        for (name, *_, test), (verdict, why) in zip(faults, pool.map(plant, faults)):
             ended[verdict] += 1
-            print(f"{verdict}  {name}: {why[:160]}", flush=True)
+            print(f"{verdict}  {name}{f' [{test}]' if len(o.test) > 1 else ''}: {why[:160]}", flush=True)
     print(f"plant: {len(faults)} fault{'s' if len(faults) > 1 else ''}, {ended['caught']} caught, {ended['MISSED']} missed, {ended['BROKEN']} broken"
           f" ({len(tests)} test{'s' if len(tests) > 1 else ''} run without a fault first)")
     sys.exit(2 if ended["BROKEN"] else 1 if ended["MISSED"] else 0)

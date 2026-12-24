@@ -63,6 +63,11 @@ jobs:
       - name: Driver, end to end
         run: bash tests/test_drive.sh
 
+      - name: What-if copies and paired comparisons
+        run: |
+          "$EIGENSCRIPT" tests/test_run_stats.eigs
+          bash tests/test_what_if.sh
+
       - name: Fault runner, CI replay and name check
         run: |
           bash tests/test_plant.sh

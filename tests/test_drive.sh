@@ -16,9 +16,10 @@ bad=0
 ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; shift; printf '     %s\n' "$@"; bad=1; }
 drive() { # name tape options... -- program args...
-    local name=$1; printf "$2" >"$T/$name.tape"; shift 2
+    local name=$1 began=$SECONDS; printf "$2" >"$T/$name.tape"; shift 2
     "$KIT/tools/drive.sh" -s 320x240 -l 20 -t "$T/$name.tape" -o "$T/$name" "$@" >"$T/$name.out" 2>&1
     echo $? >"$T/$name.rc"
+    echo $((SECONDS - began)) >"$T/$name.took"
 }
 pixel() { # picture x y -> r,g,b
     python3 -c '
@@ -54,6 +55,7 @@ drive verb '# a comment\n5 jump\n' "$APP" &
 drive order '9 quit\n5 key a\n' "$APP" &
 drive number '5 click 10 ten\n' "$APP" &
 drive count '5 click 10\n' "$APP" &
+drive hangs '5 shot a\n9 quit\n' -l 2 "$APP" hang &
 wait
 
 # a project whose folders are links that lead out of it, or nowhere
@@ -93,6 +95,8 @@ want "reading pixels of an undrawn frame is refused" "$(cat "$T/reads.rc") $(say
 want "and allowed when every frame is drawn" "$(cat "$T/reads_all.rc")" 0
 want "or when it may be black where nothing was drawn" "$(cat "$T/reads_black.rc") $(says reads_black 'read 0,0,40 0,0,0')" "0 yes"
 want "a program that fails is a failure" "$(cat "$T/fails.rc") $(says fails 'the program failed')" "1 yes"
+want "one that hangs is stopped, and that is said" "$(cat "$T/hangs.rc") $(says hangs 'stopped after 2 s')" "124 yes"
+want "and does not keep anybody waiting" "$([ "$(cat "$T/hangs.took")" -lt 20 ] && echo yes || cat "$T/hangs.took")" yes
 want "a picture that was never taken is a failure" "$(cat "$T/early.rc") $(says early '0 of 1 picture')" "3 yes"
 want "a program in a subfolder reads files from its project's root" "$(cat "$T/deep.rc") $(says deep 'deep: done') $(pixel "$T/deep/01-a.png" 5 5)" "0 yes 120,0,0"
 want "an unknown verb is named by line" "$(cat "$T/verb.rc") $(says verb "tape line 2: no verb 'jump'")" "1 yes"

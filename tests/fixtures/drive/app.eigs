@@ -1,6 +1,9 @@
 # A small program for tests/test_drive.sh: a square that moves while a key is
-# held, changes colour when clicked, grows with the window, and counts time.
+# held, changes colour when clicked, grows with the window, and counts time. With
+# "hang" it opens its window and never looks at it again.
 gfx_open of [160, 120, "app"]
+loop while (args of null) == ["hang"]:
+    x is 0
 x is 20
 held is 0
 red is 0

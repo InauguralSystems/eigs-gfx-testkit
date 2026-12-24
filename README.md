@@ -1,7 +1,8 @@
 # gfx_testkit
 
 Tools for testing [EigenScript](https://github.com/InauguralSystems/EigenScript)
-programs that draw.
+programs that draw, and a few for any program. [Consume](#consume) says how a
+project gets them.
 
 | I want to | Use | Needs a window? |
 |---|---|---|
@@ -12,6 +13,8 @@ programs that draw.
 | play a real program from a script and keep pictures of it | `tools/drive.sh` | no (a virtual one) |
 | convert, tile, compare and measure those pictures | `tools/frames.py` | no |
 | learn whether a test can fail at all | `tools/plant.py` | no |
+| try another rule or number in a copy of the project | `tools/what_if.eigs` | no |
+| tell what a change did from luck, seed by seed | `tools/compare_runs.eigs` | no |
 | run what CI will run, before the push | `tools/ci_steps.py` | no |
 | find names that the files of a program take from each other | `tools/shared_names.py` | no |
 
@@ -27,18 +30,23 @@ across six repos (EigenScript#2170 census, `hq/reports/app-census-2170.md`
 ```eigenscript
 load_file of "gfx_testkit.eigs"
 load_file of "lib/ui.eigs"
+go is button of ["go", 10, 20, 80, 30, "Go", (w) => null]
 
 gfx_testkit_record of true
-render of [root, 0, 0]
-gfx_testkit_expect of ["clip", 2]          # throws unless exactly 2
-print of (gfx_testkit_calls of "text")      # args of every gfx_text call
+render of [go, 0, 0]
+gfx_testkit_expect of ["text", 1]           # throws unless exactly 1
+print of (gfx_testkit_calls of "text")[0][2]   # args of every gfx_text call
+```
+
+```
+Go
 ```
 
 ## Find unreadable text
 
 ```eigenscript
 load_file of "gfx_testkit.eigs"
-load_file of "gfx_layout.eigs"
+load_file of "eigs_modules/gfx_testkit/gfx_layout.eigs"
 gfx_testkit_record of true
 draw_my_screen of null
 for p in (gfx_layout_problems of [gfx_testkit_log of [], 800, 600]):
@@ -60,7 +68,7 @@ so a program with its own recorder can use it without the stubs.
 
 ```eigenscript
 load_file of "gfx_testkit.eigs"
-load_file of "gfx_cost.eigs"
+load_file of "eigs_modules/gfx_testkit/gfx_cost.eigs"
 gfx_testkit_record of true
 draw_my_screen of null
 gfx_cost_expect of [gfx_testkit_log of [], 800, 600, {"calls": 400, "rows": 600, "screens": 12}]
@@ -81,8 +89,8 @@ where a circle takes 14 and an image under 1
 ## Paint sprites from a script
 
 ```eigenscript
-load_file of "gfx_png.eigs"
-load_file of "gfx_paint.eigs"
+load_file of "eigs_modules/gfx_testkit/gfx_png.eigs"
+load_file of "eigs_modules/gfx_testkit/gfx_paint.eigs"
 c is canvas_new of [64, 64, 32, 32, 20]        # origin in the middle, 20 px to a unit
 ball is d_disc of [c, 0.0, 0.0, 1.0]
 lay of [c, multiply of [halo of [ball, 0.5], 0.4], [90, 255, 220]]
@@ -128,6 +136,9 @@ frames with a picture are drawn. `-a` draws them all, for a program that
 paints over its last frame or reads pixels back; a program that reads pixels
 from an undrawn frame is stopped with a message, never given old ones. If it
 only reads one to wait for the graphics, `-b` lets it read black there.
+
+A program that does not end is stopped after a minute (`-l SECONDS`), which gives
+exit code 124.
 
 It runs in a copy of its project, so it can save without touching your files.
 What it wrote is named at the end and then gone. With `-k DIR` it is kept, and
@@ -178,6 +189,43 @@ has an exit code of its own (2; a missed one gives 1).
 A list goes stale when the code moves on, and nobody sees it until the list is
 run. `--lands` runs no test and takes no time, so it can stand beside the linter.
 
+`--test 'COMMAND'` puts another test in the place of the ones in the list, and can be
+given more than once: which of my tests would notice this fault?
+
+## Change a rule, and know what that did
+
+```eigenscript
+# play.eigs, a program of yours: one row for every seed
+load_file of "src/rules.eigs"
+rows is ["seed,range"]
+for i in range of 20:
+    seed_random of i
+    speed is 12 + (random of null) - 0.5
+    append of [rows, f"{i},{speed * speed / GRAVITY}"]
+write_text of [(args of null)[0], (join of [rows, "\n"]) + "\n"]
+```
+
+```sh
+eigenscript play.eigs /tmp/before.csv
+eigenscript eigs_modules/gfx_testkit/tools/what_if.eigs "GRAVITY is 8.0" -- play.eigs /tmp/after.csv
+eigenscript eigs_modules/gfx_testkit/tools/compare_runs.eigs /tmp/before.csv /tmp/after.csv
+```
+
+```
+20 runs on the same seeds; 0 left out for want of a partner
+                    before     after    change   95% interval of the change
+range                 14.7      18.0       3.3   3.23 .. 3.38          UP
+```
+
+`what_if.eigs` runs any program of your project in a copy of it, with one or
+more lines or pieces of text changed. What does not fit exactly one place is an
+error, so a number that was renamed is never "tried" without being changed.
+
+`compare_runs.eigs` pairs the rows of two files by `seed`, so both sides had the
+same luck, and gives a 95% interval for the change of every other column. Where
+there are too few pairs, or only a few of them differ, it gives no verdict. With
+a column `pilot` each player is compared alone.
+
 ## Run CI's steps before the push
 
 ```sh
@@ -217,13 +265,16 @@ has become idle: `WIDTH is 320    # replaces: the test draws into a small window
 ## Consume
 
 ```sh
-eigenscript --pkg add InauguralSystems/gfx_testkit https://github.com/InauguralSystems/eigs-gfx-testkit v0.2.0
+eigenscript --pkg add --dev InauguralSystems/gfx_testkit https://github.com/InauguralSystems/eigs-gfx-testkit v0.2.0
 ```
 
 This clones into `eigs_modules/gfx_testkit/` and pins the commit in
 `eigs.lock.json`. Commit `eigs.json` and `eigs.lock.json`; CI reproduces the
 tree with `eigenscript --pkg install` and checks it with
 `eigenscript --pkg verify`.
+
+What this README calls `tools/plant.py` is then
+`eigs_modules/gfx_testkit/tools/plant.py`, and so on for the other tools.
 
 **Load it; don't import it.** The stubs only work as global definitions
 that shadow the `gfx_*` builtins for whatever is loaded after them.
@@ -237,12 +288,12 @@ directory looking for `eigs_modules/gfx_testkit/gfx_testkit.eigs` and stops
 at the first directory with an `eigs.json`, the project root. So a test in
 `test/` or `tests/sub/` finds the package without a `../`. (The
 project-root form, `load_file of "eigs_modules/gfx_testkit/gfx_testkit.eigs"`,
-also resolves.) A file named `gfx_testkit.eigs` next to the test would win
-over the package, as any project file does.
+also resolves, and it is the one for every other file of the package.) A file
+named `gfx_testkit.eigs` next to the test would win over the package, as any
+project file does.
 
-**It is a test-only dependency**, but `eigs.json` has no way to say so
-today: it goes in `deps` like any other package, and only test files load
-it. The gap is filed upstream as [EigenScript#2213](https://github.com/InauguralSystems/EigenScript/issues/2213).
+**It is a test-only dependency**, which `--dev` says: it goes in `dev_deps`,
+and `--pkg install --no-dev` leaves it out.
 
 ## What it stubs
 
@@ -304,7 +355,7 @@ prove what the user sees (EigenScript#599).
 
 ```sh
 eigenscript tests/test_gfx_testkit.eigs   # unit tests, every stub
-bash tests/test_smoke.sh                  # consumer-shaped: eigs_modules + real lib/ui.eigs
+bash tests/test_smoke.sh                  # installed as this README says, with every example in it
 bash tests/coverage.sh                    # every gfx_* builtin the runtime has is stubbed
 eigenscript tests/test_gfx_layout.eigs    # each layout rule, broken and kept
 eigenscript tests/test_gfx_cost.eigs      # counts against figures worked out by hand
@@ -316,6 +367,8 @@ bash tests/plant_drop.sh                  # each stub planted to drop its call; 
 bash tests/test_plant.sh                  # plant.py on a small project that fools its test in every way
 bash tests/test_ci_steps.sh               # ci_steps.py on a workflow for every case
 bash tests/test_shared_names.sh           # shared_names.py on a project with a name of every kind
+eigenscript tests/test_run_stats.eigs     # comparisons of noise with noise, and of a real change
+bash tests/test_what_if.sh                # what_if.eigs and compare_runs.eigs on a small project
 python3 tools/plant.py tests/faults_tools.py  # faults planted in the tools; tests must go red
 bash tools/check_tmp_eigs_json.sh         # TMP plants mention eigs.json (EigenScript #1106)
 ```

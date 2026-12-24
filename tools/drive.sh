@@ -30,7 +30,7 @@
 # Needs Xvfb and Python 3. Nothing appears on your screen, and no time is slept
 # through: a minute of play takes as long as it takes to compute. Exit status is
 # the program's own, 3 when it ended without any picture the tape asked for, 2
-# when it could not start.
+# when it could not start, and 124 when it had to be stopped (-l).
 set -euo pipefail
 
 usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
@@ -109,15 +109,19 @@ Xvfb -displayfd 3 -screen 0 "${SIZE}x24" -nolisten tcp 3>"$WORK/display" >"$WORK
 XPID=$!
 read -r -t 20 DISPLAY_NUMBER <"$WORK/display" || die "Xvfb did not start: $(tail -1 "$WORK/xvfb.log")"
 
-rc=0
+rc=0 began=$SECONDS
 files_in "$WORK/app" >"$WORK/had"
 touch "$WORK/began"
-(
+# (the braces are for what the shell says when it has to be killed)
+{ (
     cd "$WORK/app"
     exec env -u WAYLAND_DISPLAY DISPLAY=":$DISPLAY_NUMBER" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy \
         LIBGL_ALWAYS_SOFTWARE=1 EIGS_GFX_DUMP="$WORK/shots" \
-        timeout "$LIMIT" "$BIN" .gfx_drive_main.eigs "$@" </dev/null
-) >"$WORK/out" 2>&1 || rc=$?
+        timeout -k 2 "$LIMIT" "$BIN" .gfx_drive_main.eigs "$@" </dev/null
+) >"$WORK/out" 2>&1 || rc=$?; } 2>/dev/null
+# SDL takes a request to end for an event, and a program that hangs reads none: it
+# is killed two seconds later. (One that is killed earlier was not killed for that.)
+if [ "$rc" = 137 ] && [ $((SECONDS - began)) -ge "${LIMIT%%[!0-9]*}" ]; then rc=124; fi
 # the copy is nobody's business: name files as they are called in the project
 if [ "$QUIET" = 0 ] || [ "$rc" != 0 ]; then sed "s|$WORK/app/||g" "$WORK/out"; fi
 [ "$rc" != 124 ] || echo "drive.sh: stopped after $LIMIT s (-l)" >&2

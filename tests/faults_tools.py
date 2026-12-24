@@ -2,7 +2,7 @@
 kit, where the test named beside it must go red. Needs EIGENSCRIPT, and what the
 tests need (Xvfb and SDL2 for DRIVE)."""
 
-RED = "^FAIL|FAILED"
+RED = "^FAIL|FAILED|ASSERT FAIL"
 
 DRIVE = "bash tests/test_drive.sh"
 FRAMES = "bash tests/test_frames.sh"
@@ -11,6 +11,10 @@ COST = '"$EIGENSCRIPT" tests/test_gfx_cost.eigs'
 PAINT = '"$EIGENSCRIPT" tests/test_gfx_paint.eigs'
 PNG = "bash tests/test_gfx_png.sh"
 NAMES = "bash tests/test_shared_names.sh"
+PLANT = "bash tests/test_plant.sh"
+STATS = '"$EIGENSCRIPT" tests/test_run_stats.eigs'
+WHAT_IF = "bash tests/test_what_if.sh"
+SMOKE = "bash tests/test_smoke.sh"
 
 FAULTS = [
     ("key-never-released", "gfx_drive.eigs", '_gfxdr_key of ["keyup", d.ups[k][1]]', "d.mx is d.mx", DRIVE),
@@ -79,4 +83,31 @@ FAULTS = [
     ("idle-remark-passes", "tools/shared_names.py", "if (path, line) not in used:", "if False:", NAMES),
     ("remark-without-a-reason", "tools/shared_names.py", 'replaces:\\s*\\S")', 'replaces:")', NAMES),
     ("new-frame-ignored", "gfx_layout.eigs", 'seen is []\n        elif', 'seen is seen\n        elif', LAYOUT),
+    ('one-that-hangs-is-only-asked', "tools/drive.sh", 'timeout -k 2 ', 'timeout -k 30 ', DRIVE),
+    ('a-hang-is-not-named', "tools/drive.sh", 'then rc=124; fi', 'then rc=137; fi', DRIVE),
+    ('groups-get-away', "tools/plant.py", 'if os.getsid(pid) == session:', 'if False:', PLANT),
+    ('waits-for-another-session', "tools/plant.py", 'p.communicate(timeout=5)', 'p.communicate()', PLANT),
+    ('a-repository-in-the-project-is-a-file', "tools/plant.py", 'if os.path.isdir(src) and not os.path.islink(src):', 'if False:', PLANT),
+    ('ignored-packages-left-out', "tools/plant.py", '        files.append("eigs_modules")\n', '        pass\n', PLANT),
+    ('another-test-not-taken', "tools/plant.py", 'faults = [(*f[:4], test) for f in faults for test in o.test]', 'pass', PLANT),
+    ('missed-is-caught', "tools/plant.py", 'return "MISSED", "the test passed"', 'return "caught", "the test passed"', PLANT),
+    ('red-already-is-caught', "tools/plant.py", 'if green[test][1] != 0:', 'if False:', PLANT),
+    ('noise-is-a-change', "tools/run_stats.eigs", 'means[floor of (RESAMPLES * 0.025)], means[(ceil of (RESAMPLES * 0.975)) - 1]', 'means[floor of (RESAMPLES * 0.2)], means[(ceil of (RESAMPLES * 0.8)) - 1]', STATS),
+    ('pairs-of-different-seeds', "tools/run_stats.eigs", 'local other is by_seed[f"{row.seed}"]', 'local other is after[(len of pairs) % (len of after)]', STATS),
+    ('few-pairs-are-enough', "tools/run_stats.eigs", 'FEWEST_DIFFER is 6', 'FEWEST_DIFFER is 4', STATS),
+    ('no-change-is-only-no-clear-one', "tools/run_stats.eigs", 'verdict is "the same"', 'verdict is "no clear change"', STATS),
+    ('a-seed-twice-is-paired-with-the-last', "tools/run_stats.eigs", 'if has_key of [out, f"{row.seed}"]:', 'if false:', STATS),
+    ('the-first-file-may-hold-a-seed-twice', "tools/run_stats.eigs", '    _by_seed of before\n', '', STATS),
+    ('all-players-together', "tools/run_stats.eigs", 'if (len of a) < 2 and (len of b) < 2:', 'if true:', STATS),
+    ('nobody-is-missing', "tools/run_stats.eigs", 'out is [name for name in a if not (list_contains of [b, name])]', 'out is []', STATS),
+    ('nothing-in-common-is-fine', "tools/compare_runs.eigs", 'if runs == 0:', 'if false:', WHAT_IF),
+    ('who-is-missing-is-not-said', "tools/compare_runs.eigs", 'if (len of alone) > 0:', 'if false:', WHAT_IF),
+    ('runs-the-project-unchanged', "tools/what_if.eigs", 'write_text of [path, r[0]]', 'write_text of [path, text]', WHAT_IF),
+    ('changes-any-number-of-places', "tools/what_if.eigs", 'if fits != 1:', 'if fits < 1:', WHAT_IF),
+    ('copies-to-wherever-it-may', "tools/what_if.eigs", 'if made[0] != 0 or not (file_exists of dir):', 'if false:', WHAT_IF),
+    ('leaves-a-copy-behind', "tools/what_if.eigs", '    exec_capture of (["rm", "-rf", dir])\n    refuse of err.message', '    refuse of err.message', WHAT_IF),
+    ('always-ends-well', "tools/what_if.eigs", 'exit of result[0]', 'exit of 0', WHAT_IF),
+    ('the-readme-loads-what-is-not-there', "README.md", 'load_file of "eigs_modules/gfx_testkit/gfx_cost.eigs"', 'load_file of "gfx_cost.eigs"', SMOKE),
+    ('the-readme-shows-another-line', "README.md", "text 'Tier 2' at 40,64 (72x14) runs into", "text 'Tier 2' at 40,64 (72x14) covers", SMOKE),
+    ('the-readme-asks-for-an-old-version', "README.md", 'eigs-gfx-testkit v0.2.0\n', 'eigs-gfx-testkit v0.1.0\n', SMOKE),
 ]
