@@ -17,7 +17,8 @@ define check(label, got, want) as:
 
 # ---- every output primitive: counted, logged with its exact args ----
 gfx_testkit_record of true
-prims is [["open", gfx_open, [640, 480, "t"]], ["close", gfx_close, null], ["clear", gfx_clear, [1, 2, 3]], ["rect", gfx_rect, [1, 2, 3, 4, 5, 6, 7]], ["rrect", gfx_rrect, [1, 2, 3, 4, 5, 6, 7, 8]], ["line", gfx_line, [1, 2, 3, 4, 5, 6, 7]], ["point", gfx_point, [9, 8, 1, 2, 3]], ["circle", gfx_circle, [5, 5, 3, 1, 2, 3]], ["text", gfx_text, [4, 4, "hi", 1, 2, 3, 2]], ["clip", gfx_clip, [0, 0, 10, 10]], ["present", gfx_present, null]]
+tile is gfx_image_capture of [0, 0, 8, 6]
+prims is [["open", gfx_open, [640, 480, "t"]], ["close", gfx_close, null], ["clear", gfx_clear, [1, 2, 3]], ["rect", gfx_rect, [1, 2, 3, 4, 5, 6, 7]], ["rrect", gfx_rrect, [1, 2, 3, 4, 5, 6, 7, 8]], ["line", gfx_line, [1, 2, 3, 4, 5, 6, 7]], ["point", gfx_point, [9, 8, 1, 2, 3]], ["circle", gfx_circle, [5, 5, 3, 1, 2, 3]], ["polygon", gfx_polygon, [[[0, 0], [4, 0], [0, 4]], 1, 2, 3, 200]], ["text", gfx_text, [4, 4, "hi", 1, 2, 3, 2]], ["fb", gfx_fb, [[0, 1], 2, 1, 0, 0, 1]], ["image_draw", gfx_image_draw, [tile, 0, 0, 8, 8, 255, 0]], ["image_capture", gfx_image_capture, [0, 0, 8, 6]], ["blend_mode", gfx_blend_mode, "add"], ["title", gfx_title, "t"], ["clip", gfx_clip, [0, 0, 10, 10]], ["present", gfx_present, null]]
 check of ["every output kind has a case", len of prims, len of GFXTK_OUTPUT_KINDS]
 for p in prims:
     gfx_testkit_reset of []
@@ -108,6 +109,55 @@ check of ["metrics off: height is null", gfx_text_height of 3, null]
 gfx_testkit_metrics of true
 check of ["width probes are counted, on or off", gfx_testkit_count of "text_width", 2]
 check of ["height probes are counted, on or off", gfx_testkit_count of "text_height", 2]
+
+# ---- queries without a log entry are still counted ----
+gfx_testkit_reset of []
+check of ["no pixels to read", gfx_read of [1, 1], null]
+check of ["reads are counted", gfx_testkit_count of "read", 1]
+
+# ---- handles: a lost, closed or invented one is caught ----
+define kind_of(f, arg) as:
+    try:
+        f of arg
+    catch e:
+        return e.kind
+    return "nothing"
+
+# run from the repository's root or from tests/
+here is ""
+if not (file_exists of "fixtures/3x2.png"):
+    here is "tests/"
+png is f"{here}fixtures/3x2.png"
+img is gfx_image_load of png
+check of ["image size comes from the file", gfx_image_size of img, [3, 2]]
+check of ["a capture has the size asked for", gfx_image_size of (gfx_image_capture of [5, 5, 40, 30]), [40, 30]]
+check of ["drawing an open image is fine", kind_of of [gfx_image_draw, [img, 0, 0, 3, 2, 255, 0]], "nothing"]
+gfx_image_free of img
+check of ["a freed image cannot be drawn", kind_of of [gfx_image_draw, [img, 0, 0, 3, 2, 255, 0]], "value"]
+check of ["nor freed twice", kind_of of [gfx_image_free, img], "value"]
+check of ["nor measured", kind_of of [gfx_image_size, img], "value"]
+check of ["a missing file raises io", kind_of of [gfx_image_load, "no/such.png"], "io"]
+check of ["a file that is not a PNG raises value", kind_of of [gfx_image_load, f"{here}test_gfx_testkit.eigs"], "value"]
+check of ["loads are counted", gfx_testkit_count of "image_load", 3]
+check of ["frees are counted", gfx_testkit_count of "image_free", 2]
+check of ["size queries are counted", gfx_testkit_count of "image_size", 3]
+check of ["a misspelt blend mode raises", kind_of of [gfx_blend_mode, "plus"], "value"]
+
+face is gfx_font_open of ["/any/face.ttf", 20]
+check of ["font width", gfx_text_width of ["abcd", face], 48]
+check of ["font height", gfx_text_height of face, 24]
+check of ["ink box of a font", gfx_text_ink of ["abcd", face, 10, 5], [10, 5, 58, 29]]
+check of ["ink box of a scale", gfx_text_ink of ["ab", 2], [0, 0, 24, 14]]
+check of ["width without a scale", gfx_text_width of "abcd", 24]
+gfx_font_close of face
+check of ["a closed font cannot measure", kind_of of [(f) => gfx_text_width of ["abcd", f], face], "value"]
+check of ["a font size must be whole", kind_of of [(px) => gfx_font_open of ["/any/face.ttf", px], 12.5], "value"]
+check of ["font opens are counted", gfx_testkit_count of "font_open", 2]
+check of ["font closes are counted", gfx_testkit_count of "font_close", 1]
+check of ["ink probes are counted", gfx_testkit_count of "text_ink", 2]
+gfx_testkit_metrics of false
+check of ["metrics off: ink is null", gfx_text_ink of ["ab", 2], null]
+gfx_testkit_metrics of true
 
 if failures.n == 0:
     print of "gfx_testkit: all passed"

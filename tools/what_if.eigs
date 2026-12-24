@@ -1,0 +1,96 @@
+# What would happen with another rule? Runs a program of a project in a changed
+# copy of the project. The project itself stays as it is.
+#
+#   eigenscript tools/what_if.eigs "GRAVITY is 4.0" -- play.eigs --runs 100
+#   eigenscript tools/what_if.eigs "GRAVITY is 4.0" "JUMP is 9" -- test_jump.eigs
+#   eigenscript tools/what_if.eigs 's@"reach": 12@"reach": 6' -- play.eigs
+#
+# Start it in the project's folder. Every change before the -- is made in src/, or
+# in the .eigs files beside it where there is no src/, and must fit exactly one
+# place:
+#   NAME is VALUE   the line that begins with "NAME is " gets a new value; NAME
+#                   may also be something like LEVELS[2].speed
+#   s@OLD@NEW       a piece of text is replaced
+# A number that has moved or been renamed is an error, never a run without the
+# change. The program runs in the copy, which is gone afterwards: give it a full
+# path for what it shall write. If it writes a row for every seed, compare_runs.eigs
+# says whether the change made a difference.
+
+define refuse(text) as:
+    print of f"what_if: {text}"
+    exit of 2
+# the same once there is a copy, which has to be cleared away first
+define give_up(text) as:
+    throw of {"kind": "value", "message": text}
+
+# run a program of the project from the root of the copy
+define run_in(dir, command) as:
+    local words is ["sh", "-c", "cd \"$0\" && exec \"$@\"", dir, exe_path of null]
+    for w in command:
+        append of [words, w]
+    return exec_capture of (words)
+
+# Make one change in one text. Returns [the new text, how often it fitted].
+define change_text(text, change) as:
+    if starts_with of [change, "s@"]:
+        local parts is split of [change, "@"]
+        if (len of parts) != 3 or parts[1] == "":
+            give_up of f"cannot read {change}"
+        return [str_replace of [text, parts[1], parts[2]], (len of (split of [text, parts[1]])) - 1]
+    local at_ is index_of of [change, " is "]
+    if at_ < 1:
+        give_up of f"cannot read {change}: neither NAME is VALUE nor s@OLD@NEW"
+    local begins is change[:at_ + 4]
+    local lines is split of [text, "\n"]
+    local found is 0
+    for i in range of (len of lines):
+        if starts_with of [lines[i], begins]:
+            lines[i] is change
+            found is found + 1
+    return [join of [lines, "\n"], found]
+
+argv is args of null
+changes is []
+command is []
+past is false
+for word in argv:
+    if word == "--" and not past:
+        past is true
+    elif past:
+        append of [command, word]
+    else:
+        append of [changes, word]
+if (len of changes) == 0 or (len of command) == 0:
+    refuse of "say what to change, then --, then what to run (examples at the top of its file)"
+
+made is exec_capture of (["mktemp", "-d"])
+dir is trim of made[1]
+# without a folder of its own the copy would go into /
+if made[0] != 0 or not (file_exists of dir):
+    refuse of "mktemp makes no folder for the copy"
+result is [1, ""]
+try:
+    copied is exec_capture of (["sh", "-c", "for f in * .[!.]*; do [ ! -e \"$f\" ] || [ \"$f\" = .git ] || cp -R \"$f\" \"$0\"/ || exit 1; done", dir])
+    if copied[0] != 0:
+        give_up of f"the copy is not complete: {trim of copied[1]}"
+    folder is ""
+    if file_exists of "src":
+        folder is "src/"
+    files is split of [trim of ((exec_capture of (["sh", "-c", f"ls \"$0\"/{folder}*.eigs", dir]))[1]), "\n"]
+    for change in changes:
+        fits is 0
+        for path in files:
+            text is read_text of path
+            r is change_text of [text, change]
+            fits is fits + r[1]
+            if r[1] > 0:
+                write_text of [path, r[0]]
+        if fits != 1:
+            give_up of f"\"{change}\" fits {fits} places in {folder}*.eigs, not one"
+    result is run_in of [dir, command]
+catch err:
+    exec_capture of (["rm", "-rf", dir])
+    refuse of err.message
+exec_capture of (["rm", "-rf", dir])
+write of result[1]
+exit of result[0]

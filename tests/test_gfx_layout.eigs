@@ -1,0 +1,62 @@
+# Each rule of gfx_layout_problems, once broken and once kept.
+
+load_file of "../gfx_testkit.eigs"
+load_file of "../gfx_layout.eigs"
+
+failures is {"n": 0}
+
+# want is a word the one expected sentence must contain, or "" for no problem.
+define check(label, ops, want) as:
+    local got is gfx_layout_problems of [ops, 200, 100]
+    local ok is (len of got) == 0
+    if want != "":
+        ok is (len of got) == 1 and (contains of [got[0], want])
+    if ok:
+        print of ("ok   " + label)
+    else:
+        print of f"FAIL {label}: got {got}, want {want}"
+        failures.n is failures.n + 1
+
+define words(x, y, text) as:
+    return ["text", [x, y, text, 255, 255, 255, 2]]
+
+# at scale 2 a character is 12 wide and 14 high
+check of ["a label inside the window", ([words of [10, 10, "hello"]]), ""]
+check of ["off the right edge", ([words of [150, 10, "hello"]]), "at the right"]
+check of ["off the left edge", ([words of [-5, 10, "hello"]]), "at the left"]
+check of ["off the bottom", ([words of [10, 95, "hello"]]), "at the bottom"]
+check of ["off the top", ([words of [10, -9, "hello"]]), "at the top"]
+check of ["blank text is nothing to read", ([words of [500, 10, "  "]]), ""]
+check of ["two lines", [words of [10, 10, "one"], words of [10, 26, "two"]], ""]
+check of ["two lines set tight", [words of [10, 10, "one"], words of [10, 22, "two"]], ""]
+check of ["two lines on top of each other", [words of [10, 10, "one"], words of [10, 15, "two"]], "runs into"]
+check of ["side by side", [words of [10, 10, "one"], words of [46, 10, "two"]], ""]
+check of ["side by side, too close", [words of [10, 10, "one"], words of [40, 10, "two"]], "runs into"]
+check of ["a drop shadow", [words of [12, 12, "one"], words of [10, 10, "one"]], ""]
+check of ["inside its clip", [["clip", [0, 0, 100, 50]], words of [10, 10, "hello"]], ""]
+check of ["cut by its clip", [["clip", [0, 0, 40, 50]], words of [10, 10, "hello"]], "cut by the clip"]
+check of ["the clip is lifted", [["clip", [0, 0, 40, 50]], ["clip", null], words of [10, 10, "hello"]], ""]
+check of ["a box drawn first is a background", [["rect", [0, 0, 30, 30, 9, 9, 9]], words of [10, 10, "hello"]], ""]
+check of ["half covered by a later box", [words of [10, 10, "hello"], ["rect", [0, 0, 30, 30, 9, 9, 9]]], "partly covered"]
+check of ["half covered by a later rounded box", [words of [10, 10, "hello"], ["rrect", [0, 0, 30, 30, 4, 9, 9, 9]]], "partly covered"]
+check of ["tinted by a later see-through box", [words of [10, 10, "hello"], ["rect", [0, 0, 30, 30, 9, 9, 9, 90]]], ""]
+check of ["hidden completely", [words of [10, 10, "hello"], ["rect", [0, 0, 100, 50, 9, 9, 9]], words of [10, 12, "menu"]], ""]
+check of ["a new frame starts clean", [words of [10, 10, "one"], ["clear", [0, 0, 0]], words of [12, 14, "two"]], ""]
+
+# real recorder, real font handle, loud form
+gfx_testkit_record of true
+face is gfx_font_open of ["/any/face.ttf", 20]
+gfx_text of [150, 10, "hello", 1, 2, 3, face]
+said is "nothing"
+try:
+    gfx_layout_expect of [gfx_testkit_log of [], 200, 100]
+catch e:
+    said is e
+if not (contains of [said, "leaves the 200x100 window at the right"]):
+    print of f"FAIL the loud form names the problem: {said}"
+    failures.n is failures.n + 1
+
+if failures.n == 0:
+    print of "gfx_layout: all passed"
+else:
+    throw of f"gfx_layout: {failures.n} FAILED"

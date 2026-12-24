@@ -38,6 +38,46 @@ jobs:
       - name: Planted faults (each stub drops its call; tests must go red)
         run: bash tests/plant_drop.sh
 
+      - name: Every gfx builtin of the runtime has a stub
+        run: bash tests/coverage.sh
+
+      - name: Layout check
+        run: |
+          "$EIGENSCRIPT" tests/test_gfx_layout.eigs
+
+      - name: Frame cost, painter and PNG writer
+        run: |
+          "$EIGENSCRIPT" tests/test_gfx_cost.eigs
+          "$EIGENSCRIPT" tests/test_gfx_paint.eigs
+          bash tests/test_gfx_png.sh
+
+      - name: Frame tool
+        run: bash tests/test_frames.sh
+
+      # drive.sh draws in a real window on a virtual screen.
+      - name: Install Xvfb and SDL2
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb libsdl2-2.0-0
+
+      - name: Driver, end to end
+        run: bash tests/test_drive.sh
+
+      - name: What-if copies and paired comparisons
+        run: |
+          "$EIGENSCRIPT" tests/test_run_stats.eigs
+          bash tests/test_what_if.sh
+
+      - name: Fault runner, CI replay and name check
+        run: |
+          bash tests/test_plant.sh
+          bash tests/test_ci_steps.sh
+          bash tests/test_shared_names.sh
+          python3 tools/shared_names.py
+
+      - name: Planted faults (tools; tests must go red)
+        run: python3 tools/plant.py tests/faults_tools.py
+
   # GitHub disables a public repository's scheduled workflows after 60 days
   # with no repository activity. Re-enabling the workflow through the API on
   # each scheduled run resets that count, so the daily run keeps running in a

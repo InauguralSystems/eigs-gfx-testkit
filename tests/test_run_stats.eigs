@@ -1,0 +1,116 @@
+# Is the comparison tool honest? Pure noise must be called a change about one
+# time in twenty, and a real change must be found.
+load_file of "tools/run_stats.eigs"
+
+print of "=== Run-comparison tests ==="
+RESAMPLES is 400  # lint: allow W001 -- read by run_stats.eigs  # replaces: fewer, to be quick
+dice is {"s": 77}
+define roll() as:
+    dice.s is (dice.s * 48271) % 2147483647
+    return dice.s / 2147483647.0
+# roughly normal, spread 1
+define wobble() as:
+    local t is 0.0
+    for i in range of 12:
+        t is t + (roll of null)
+    return t - 6.0
+
+define table(n, shift, ended) as:
+    local rows is []
+    for i in range of n:
+        append of [rows, {"seed": i, "score": 10.0 + (wobble of null) + shift, "ended": ended}]
+    return rows
+
+# 1. noise against noise
+flagged is 0
+for k in range of 200:
+    c is compare_runs of [table of [24, 0.0, "eaten"], table of [24, 0.0, "eaten"]]
+    if c.numbers[0].verdict != "no clear change":
+        flagged is flagged + 1
+assert of [flagged >= 4 and flagged <= 20, f"200 comparisons of noise: {flagged} called a change, about 10 expected"]
+print of f"  noise called a change {flagged} times in 200 (about 10 expected)"
+
+# 2. a real change of one spread, both ways
+found is 0
+for k in range of 50:
+    c is compare_runs of [table of [24, 0.0, "eaten"], table of [24, 1.0, "eaten"]]
+    if c.numbers[0].verdict == "UP":
+        found is found + 1
+    c is compare_runs of [table of [24, 0.0, "eaten"], table of [24, -1.0, "eaten"]]
+    if c.numbers[0].verdict == "DOWN":
+        found is found + 1
+assert of [found >= 88, f"a change of one spread is found and has the right sign ({found} of 100)"]
+print of f"  a change of one spread found {found} times in 100"
+
+# 3. pairing: the same luck on both sides makes a small change visible
+before is table of [24, 0.0, "eaten"]
+after is [{"seed": r.seed, "score": r.score + 0.1, "ended": "won"} for r in before]
+c is compare_runs of [before, after]
+assert of [c.numbers[0].verdict == "UP", "a small change on the same seeds is found"]
+assert of [c.words[0].counts.eaten[0] == 24 and c.words[0].counts.won[1] == 24, "words are counted on each side"]
+# rows are matched by seed, not by position
+back is []
+for i in range of 24:
+    append of [back, after[23 - i]]
+c is compare_runs of [before, back]
+assert of [(abs of (c.numbers[0].lo - 0.1)) < 1.0e-9 and (abs of (c.numbers[0].hi - 0.1)) < 1.0e-9, "order in the file does not matter"]
+print of "  pairing by seed: ok"
+
+# 4. what it leaves out is said, and too few runs get no verdict
+c is compare_runs of [before[:20], after[10:]]
+assert of [c.runs == 10 and c.alone == 14, f"unmatched rows are counted ({c.runs} paired, {c.alone} alone)"]
+c is compare_runs of [before[:5], after[:5]]
+assert of [c.numbers[0].verdict == "too few runs", "five runs are too few to judge"]
+c is compare_runs of [before[:5], after[10:]]
+assert of [c.runs == 0 and c.alone == 19, "no pair at all is not an error"]
+# Where only some of the pools came out differently, a few of them say nothing: five
+# that are all on one side a coin throws once in sixteen times.
+define wins_more(k) as:
+    local lost is [{"seed": i, "won": 0} for i in range of 24]
+    local now is [{"seed": i, "won": 0} for i in range of 24]
+    for i in range of k:
+        now[i].won is 1
+    return (compare_runs of [lost, now]).numbers[0].verdict
+assert of [(wins_more of 0) == "the same", "nothing changed"]
+for k in [1, 4, 5]:
+    assert of [(wins_more of k) == f"only {k} differ", f"{k} more wins in 24 pools are no change yet ({wins_more of k})"]
+assert of [(wins_more of 6) == "UP", f"six are ({wins_more of 6})"]
+text is report_text of (compare_runs of [before, after])
+assert of [(contains of [text, "24 runs on the same seeds"]) and (contains of [text, "won"]), "the report names what it counted"]
+print of "  what was left out: ok"
+
+# 5. each player alone: a rule that helps one and hurts the other as much is a change
+# for both, and one for nobody in the mean
+both is [[], []]
+for i in range of 24:
+    for name in ["novice", "expert"]:
+        luck is wobble of null
+        shift is 3.0
+        if name == "novice":
+            shift is -3.0
+        append of [both[0], {"seed": f"{name}-{i}", "pilot": name, "score": luck}]
+        append of [both[1], {"seed": f"{name}-{i}", "pilot": name, "score": luck + shift + 0.1 * (wobble of null)}]
+c is compare_runs of [both[0], both[1]]
+assert of [c.numbers[0].verdict == "no clear change", f"all together it is none ({c.numbers[0].verdict})"]
+said is {}
+for q in (by_player of [both[0], both[1]]):
+    dict_set of [said, q[0], (compare_runs of [q[1], q[2]]).numbers[0].verdict]
+assert of [said.novice == "DOWN" and said.expert == "UP" and (len of (keys of said)) == 2, f"one by one it is two ({json_encode of said})"]
+assert of [(len of (in_one_file of [both[0], both[1]])) == 0, "both play in both files"]
+fewer is [r for r in both[1] if r.pilot == "expert"]
+assert of [([q[0] for q in (by_player of [both[0], fewer])]) == ["expert"] and (in_one_file of [both[0], fewer]) == ["novice"], "and who plays in one of them only is named"]
+# two files with one player each are two players to compare
+assert of [(by_player of [[r for r in both[0] if r.pilot == "novice"], fewer])[0][0] == "" and (len of (in_one_file of [[r for r in both[0] if r.pilot == "novice"], fewer])) == 0, "two files with one player each are compared"]
+# the same seed twice in a file would be paired with whichever comes last
+for side in range of 2:
+    files is [[r for r in before], [r for r in after]]
+    append of [files[side], files[side][3]]
+    refused is ""
+    try:
+        compare_runs of [files[0], files[1]]
+    catch e:
+        refused is e.message
+    assert of [refused == "seed 3 occurs twice in one file", f"a seed that occurs twice is refused in either file ({side}: {refused})"]
+print of "  each player alone: ok"
+print of ""
+print of "All run-comparison tests passed"

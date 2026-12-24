@@ -1,0 +1,155 @@
+# Paired comparison of two sets of runs: the functions behind
+# tools/compare_runs.eigs, which says what the output means.
+import stats
+
+RESAMPLES is 2000
+FEWEST_PAIRS is 8
+# So many of the pairs have to differ before it is called a change. Where only
+# four do, a coin would have them all on one side one time in eight.
+FEWEST_DIFFER is 6
+
+# The rows of a file by their seed. A seed that occurs twice would be paired with
+# whichever comes last.
+define _by_seed(rows) as:
+    local out is {}
+    for row in rows:
+        if has_key of [out, f"{row.seed}"]:
+            throw of {"kind": "value", "message": f"seed {row.seed} occurs twice in one file"}
+        dict_set of [out, f"{row.seed}", row]
+    return out
+
+# Rows of both files matched by seed: [[before, after], ...], plus how many
+# rows found no partner.
+define pair_runs(before, after) as:
+    local by_seed is _by_seed of after
+    _by_seed of before
+    local pairs is []
+    for row in before:
+        local other is by_seed[f"{row.seed}"]
+        if other != null:
+            append of [pairs, [row, other]]
+    return {"pairs": pairs, "alone": (len of before) + (len of after) - 2 * (len of pairs)}
+
+# The 95% interval of a mean, by resampling with replacement.
+define mean_interval(vals) as:
+    local n is len of vals
+    local means is []
+    for k in range of RESAMPLES:
+        local total is 0.0
+        for i in range of n:
+            total is total + vals[random_int of [0, n - 1]]
+        append of [means, total / n]
+    means is sort of means
+    return [means[floor of (RESAMPLES * 0.025)], means[(ceil of (RESAMPLES * 0.975)) - 1]]
+
+define is_num(v) as:
+    return (type of v) == "num" or (type of v) == "int" or (type of v) == "float"
+
+# Who played, from the column `pilot`, if there is one.
+define _players(rows) as:
+    local out is []
+    for row in rows:
+        local name is row.pilot
+        if name != null and not (list_contains of [out, name]):
+            append of [out, name]
+    return out
+
+# A rule need not do the same for everybody, so whoever plays in both files is
+# compared alone: [[name, before, after], ...]. Two files with one player each
+# are compared whoever it is.
+define by_player(before, after) as:
+    local a is _players of before
+    local b is _players of after
+    if (len of a) < 2 and (len of b) < 2:
+        return [["", before, after]]
+    return [[name, [r for r in before if r.pilot == name], [r for r in after if r.pilot == name]] for name in a if list_contains of [b, name]]
+
+# ... and who is in one of two such files only
+define in_one_file(before, after) as:
+    local a is _players of before
+    local b is _players of after
+    local out is []
+    if (len of a) > 1 or (len of b) > 1:
+        out is [name for name in a if not (list_contains of [b, name])]
+        for name in b:
+            if not (list_contains of [a, name]):
+                append of [out, name]
+    return out
+
+# One dict per column the two files share.
+define compare_runs(before, after) as:
+    seed_random of 1
+    local matched is pair_runs of [before, after]
+    local out is {"runs": len of matched.pairs, "alone": matched.alone, "numbers": [], "words": []}
+    if out.runs == 0:
+        return out
+    for name in (keys of matched.pairs[0][0]):
+        if name != "seed" and (has_key of [matched.pairs[0][1], name]):
+            local a is [p[0][name] for p in matched.pairs]
+            local b is [p[1][name] for p in matched.pairs]
+            local numeric is true
+            for v in a:
+                numeric is numeric and (is_num of v)
+            for v in b:
+                numeric is numeric and (is_num of v)
+            if numeric:
+                local change is [b[i] - a[i] for i in range of (len of a)]
+                local ci is mean_interval of (change)
+                local verdict is "no clear change"
+                local differ is len of [v for v in change if v != 0]
+                if out.runs < FEWEST_PAIRS:
+                    verdict is "too few runs"
+                elif differ == 0:
+                    verdict is "the same"
+                elif differ < FEWEST_DIFFER:
+                    verdict is f"only {differ} differ"
+                elif ci[0] > 0:
+                    verdict is "UP"
+                elif ci[1] < 0:
+                    verdict is "DOWN"
+                append of [out.numbers, {"name": name, "before": stats.stats_mean of (a), "after": stats.stats_mean of (b), "change": stats.stats_mean of (change), "lo": ci[0], "hi": ci[1], "verdict": verdict}]
+            else:
+                local words is {}
+                for side in range of 2:
+                    for p in matched.pairs:
+                        local w is f"{p[side][name]}"
+                        if not (has_key of [words, w]):
+                            dict_set of [words, w, [0, 0]]
+                        words[w][side] is words[w][side] + 1
+                append of [out.words, {"name": name, "counts": words}]
+    return out
+
+define _short(v) as:
+    local digits is 3
+    if (abs of v) >= 100:
+        digits is 0
+    elif (abs of v) >= 10:
+        digits is 1
+    elif (abs of v) >= 1:
+        digits is 2
+    local k is pow of [10, digits]
+    return f"{(round of (v * k)) / k}"
+
+define _pad(text, width, right) as:
+    local out is text
+    loop while (len of out) < width:
+        if right:
+            out is " " + out
+        else:
+            out is out + " "
+    return out
+
+define report_text(c) as:
+    local lines is []
+    append of [lines, f"{c.runs} runs on the same seeds; {c.alone} left out for want of a partner"]
+    if (len of c.numbers) > 0:
+        append of [lines, (_pad of ["", 16, false]) + (_pad of ["before", 10, true]) + (_pad of ["after", 10, true]) + (_pad of ["change", 10, true]) + "   95% interval of the change"]
+        for m in c.numbers:
+            append of [lines, (_pad of [m.name, 16, false]) + (_pad of [_short of m.before, 10, true]) + (_pad of [_short of m.after, 10, true]) + (_pad of [_short of m.change, 10, true]) + "   " + (_pad of [f"{_short of m.lo} .. {_short of m.hi}", 22, false]) + m.verdict]
+        if (len of c.numbers) > 9:
+            append of [lines, f"({len of c.numbers} numbers compared: about {round of ((len of c.numbers) / 20)} would look changed by luck alone)"]
+    for w in c.words:
+        append of [lines, f"{w.name}:"]
+        for k in (keys of w.counts):
+            append of [lines, (_pad of [f"  {k}", 26, false]) + (_pad of [f"{w.counts[k][0]}", 6, true]) + (_pad of [f"{w.counts[k][1]}", 6, true])]
+    return join of [lines, "\n"]

@@ -1,0 +1,21 @@
+# A small program for tests/test_drive.sh that remembers: it counts its starts
+# in a folder that is there already, and leaves a note in one that is not. Where it
+# finds a note it puts it aside under another name.
+gfx_open of [160, 120, "memory"]
+starts is 1 + num of (read_text of "saves/starts")
+write_text of ["saves/starts", f"{starts}"]
+mkdir of "notes"
+if file_exists of "notes/last":
+    rename of ["notes/last", "notes/older"]
+else:
+    write_text of ["notes/last", "here I was"]
+print of f"start {starts}"
+running is 1
+loop while running == 1:
+    ev is gfx_poll of null
+    if ev != null:
+        if ev.type == "quit":
+            running is 0
+    gfx_clear of [0, 0, 40]
+    gfx_present of null
+gfx_close of null

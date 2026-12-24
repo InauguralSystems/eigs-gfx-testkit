@@ -1,0 +1,53 @@
+# A small program for tests/test_drive.sh: a square that moves while a key is
+# held, changes colour when clicked, grows with the window, and counts time. With
+# "hang" it opens its window and never looks at it again.
+gfx_open of [160, 120, "app"]
+loop while (args of null) == ["hang"]:
+    x is 0
+x is 20
+held is 0
+red is 0
+w is 160
+running is 1
+started is gfx_ticks of null
+dice is random_int of [0, 1000000]
+colours is []
+loop while running == 1:
+    ev is gfx_poll of null
+    loop while ev != null:
+        if ev.type == "keydown" and ev.key == "right":
+            held is 1
+        elif ev.type == "keyup" and ev.key == "right":
+            held is 0
+        elif ev.type == "keydown" and ev.key == "s" and ev.shift:
+            print of "shifted"
+        elif ev.type == "keydown" and ev.key != "s":
+            print of f"key '{ev.key}' {ev.scancode}"
+        elif ev.type == "mousedown" and ev.button == 1:
+            red is 255
+            print of f"pressed at {ev.x},{ev.y}"
+        elif ev.type == "resize":
+            w is ev.w
+        elif ev.type == "wheel":
+            print of f"wheel {ev.y}"
+        elif ev.type == "quit":
+            running is 0
+        ev is gfx_poll of null
+    if held == 1:
+        x is x + 1
+    gfx_clear of [0, 0, 40]
+    gfx_rect of [x, 40, 20, 20, red, 200, 0]
+    gfx_rect of [0, 110, w, 4, 200, 200, 200]
+    if (args of null) == ["read"]:
+        c is gfx_read of [1, 1]
+        c is f"{c[0]},{c[1]},{c[2]}"
+        if not (list_contains of [colours, c]):
+            append of [colours, c]
+    gfx_present of null
+    gfx_delay of 15
+print of f"x {x} after {(gfx_ticks of null) - started} ms, dice {dice}"
+if (args of null) == ["read"]:
+    print of ("read " + (join of [colours, " "]))
+if (args of null) == ["fail"]:
+    throw of "the program failed"
+gfx_close of null

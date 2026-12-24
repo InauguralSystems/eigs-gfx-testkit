@@ -1,0 +1,89 @@
+# The counts of gfx_cost, against figures worked out by hand.
+
+load_file of "../gfx_testkit.eigs"
+load_file of "../gfx_cost.eigs"
+
+failures is {"n": 0}
+
+define check(label, got, want) as:
+    if (abs of (got - want)) < 1.0e-9:
+        print of ("ok   " + label)
+    else:
+        print of f"FAIL {label}: got {got}, want {want}"
+        failures.n is failures.n + 1
+
+# one call in a 100 x 50 window: its rows, and its share of the window
+define one(label, kind, args, rows, share) as:
+    local c is gfx_cost of [([[kind, args]]), 100, 50]
+    check of [f"{label}: one call", c.calls, 1]
+    check of [f"{label}: rows", c.rows, rows]
+    check of [f"{label}: painted", c.screens, share]
+
+one of ["a clear", "clear", [0, 0, 0], 0, 1.0]
+one of ["a box", "rect", [10, 10, 50, 20, 1, 2, 3], 0, 0.2]
+one of ["a box half outside", "rect", [-25, 10, 50, 20, 1, 2, 3], 0, 0.1]
+one of ["a box outside", "rect", [200, 10, 50, 20, 1, 2, 3], 0, 0.0]
+one of ["a rounded box", "rrect", [10, 10, 50, 20, 4, 1, 2, 3], 0, 0.2]
+one of ["an image", "image_draw", ["handle", 0, 0, 50, 50, 255, 30], 0, 0.5]
+one of ["a circle", "circle", [50, 25, 10, 1, 2, 3], 0, 3.141592653589793 * 100 / 5000]
+one of ["a polygon", "polygon", [[[10, 10], [50, 10], [50, 40]], 1, 2, 3], 30, 600 / 5000]
+one of ["a polygon the other way round", "polygon", [[[50, 40], [50, 10], [10, 10]], 1, 2, 3], 30, 600 / 5000]
+one of ["a polygon half below", "polygon", [[[10, 30], [50, 30], [50, 70], [10, 70]], 1, 2, 3], 20, 800 / 5000]
+one of ["a polygon with no area", "polygon", [[[10, 10], [50, 10]], 1, 2, 3], 0, 0.0]
+one of ["a line", "line", [0, 0, 49, 10, 1, 2, 3], 0, 50 / 5000]
+one of ["a point", "point", [0, 0, 1, 2, 3], 0, 1 / 5000]
+one of ["a blend mode", "blend_mode", "add", 0, 0.0]
+
+# more points do not make a polygon dearer, more height does
+define spire(points, height) as:
+    local out is []
+    for i in range of points:
+        append of [out, [10 + (i % 2) * 5, i * height / (points - 1)]]
+    return out
+few is gfx_cost of [([["polygon", [spire of [5, 40], 1, 2, 3]]]), 100, 50]
+many is gfx_cost of [([["polygon", [spire of [80, 40], 1, 2, 3]]]), 100, 50]
+check of ["rows do not depend on points", many.rows, few.rows]
+
+# totals and shares over a real recording
+gfx_testkit_record of true
+gfx_clear of [0, 0, 0]
+gfx_rect of [0, 0, 100, 25, 1, 2, 3]
+gfx_rect of [0, 25, 100, 25, 1, 2, 3]
+gfx_polygon of [[[0, 0], [100, 0], [100, 50], [0, 50]], 1, 2, 3]
+log is gfx_testkit_log of []
+c is gfx_cost of [log, 100, 50]
+check of ["calls add up", c.calls, 4]
+check of ["rows add up", c.rows, 50]
+check of ["area adds up", c.screens, 3.0]
+check of ["each kind has its share", c.kinds.rect.calls * 10 + c.kinds.rect.screens, 21.0]
+
+# the loud form
+define said(limits) as:
+    try:
+        gfx_cost_expect of [log, 100, 50, limits]
+        return ""
+    catch e:
+        if (type of e) == "dict":
+            return e.message
+        return e
+define says(label, limits, want) as:
+    local got is said of limits
+    local ok is got == ""
+    if want != "":
+        ok is contains of [got, want]
+    if ok:
+        print of ("ok   " + label)
+    else:
+        print of f"FAIL {label}: said '{got}', want '{want}'"
+        failures.n is failures.n + 1
+says of ["at the limit is fine", {"calls": 4, "rows": 50, "screens": 3.0}, ""]
+says of ["too many calls", {"calls": 3}, "calls: 4, limit 3 (most of it rect: 2)"]
+says of ["too many rows", {"rows": 49}, "rows: 50, limit 49 (most of it polygon: 50)"]
+says of ["too much paint", {"screens": 2.5}, "screens: 3, limit 2.5"]
+says of ["a misspelt limit is an error", {"call": 9}, "no count is called 'call'"]
+
+if failures.n == 0:
+    print of "gfx_cost: all passed"
+else:
+    print of f"gfx_cost: {failures.n} FAILED"
+    exit of 1

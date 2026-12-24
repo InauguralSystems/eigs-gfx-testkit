@@ -33,14 +33,14 @@
 # The defaults are the liferaft/eddy/EigenRegex block; the others are one
 # configuration call each (README "Per-consumer settings").
 
-GFXTK_VERSION is "0.1.0"
+GFXTK_VERSION is "0.2.0"
 
 # Kinds that draw or change what is on screen. These are logged (when
 # recording is on) and counted. Queries (poll, ticks, delay, metrics,
 # win_key) are counted only.
-GFXTK_OUTPUT_KINDS is ["open", "close", "clear", "rect", "rrect", "line", "point", "circle", "text", "clip", "present"]
+GFXTK_OUTPUT_KINDS is ["open", "close", "clear", "rect", "rrect", "line", "point", "circle", "polygon", "text", "fb", "image_draw", "image_capture", "blend_mode", "title", "clip", "present"]
 
-GFXTK is {"rec": 0, "log": [], "counts": {}, "clip": null, "tick_start": 0, "tick_step": 1000, "ticks": 0, "frame": 0, "tape": [], "tape_i": 0, "keys": [], "metrics": 1}
+GFXTK is {"rec": 0, "log": [], "counts": {}, "clip": null, "tick_start": 0, "tick_step": 1000, "ticks": 0, "frame": 0, "tape": [], "tape_i": 0, "keys": [], "metrics": 1, "next": 0, "images": {}, "fonts": {}}
 
 define _gfxtk_bump(kind) as:
     local c is GFXTK.counts[kind]
@@ -89,9 +89,100 @@ define gfx_circle(args) as:
     _gfxtk_out of ["circle", args]
     return null
 
+define gfx_polygon(args) as:
+    _gfxtk_out of ["polygon", args]
+    return null
+
 define gfx_text(args) as:
     _gfxtk_out of ["text", args]
     return null
+
+define gfx_fb(args) as:
+    _gfxtk_out of ["fb", args]
+    return null
+
+define gfx_blend_mode(args) as:
+    _gfxtk_out of ["blend_mode", args]
+    if args != "alpha" and args != "add" and args != "none":
+        throw of {"kind": "value", "message": f"gfx_blend_mode: unknown mode {args}"}
+    return null
+
+define gfx_title(args) as:
+    _gfxtk_out of ["title", args]
+    return null
+
+# ---- images: handles are real, so a lost, closed or never-opened one is
+# caught here as the runtime would catch it. Nothing is decoded.
+
+define _gfxtk_image(handle, who) as:
+    local size is GFXTK.images[f"{handle}"]
+    if size == null:
+        throw of {"kind": "value", "message": f"{who}: closed or unknown image"}
+    return size
+
+# Reads the size out of the PNG header, so a missing file raises `io` and a
+# file that is not a PNG raises `value`, as the runtime does.
+define gfx_image_load(path) as:
+    _gfxtk_bump of "image_load"
+    local head is read_bytes of path
+    if (len of head) < 24 or head[1] != 80 or head[2] != 78 or head[3] != 71:
+        throw of {"kind": "value", "message": f"gfx_image_load: {path} is not a PNG"}
+    local w is head[16] * 16777216 + head[17] * 65536 + head[18] * 256 + head[19]
+    local h is head[20] * 16777216 + head[21] * 65536 + head[22] * 256 + head[23]
+    GFXTK.next is GFXTK.next + 1
+    local handle is f"@gfx-image:{GFXTK.next}"
+    dict_set of [GFXTK.images, handle, [w, h]]
+    return handle
+
+define gfx_image_capture(args) as:
+    _gfxtk_out of ["image_capture", args]
+    GFXTK.next is GFXTK.next + 1
+    local handle is f"@gfx-image:{GFXTK.next}"
+    dict_set of [GFXTK.images, handle, [args[2], args[3]]]
+    return handle
+
+define gfx_image_size(handle) as:
+    _gfxtk_bump of "image_size"
+    return _gfxtk_image of [handle, "gfx_image_size"]
+
+define gfx_image_draw(args) as:
+    _gfxtk_out of ["image_draw", args]
+    _gfxtk_image of [args[0], "gfx_image_draw"]
+    return null
+
+define gfx_image_free(handle) as:
+    _gfxtk_bump of "image_free"
+    _gfxtk_image of [handle, "gfx_image_free"]
+    dict_remove of [GFXTK.images, handle]
+    return null
+
+# There are no pixels to read back: null, as with no window open.
+define gfx_read(_args) as:
+    _gfxtk_bump of "read"
+    return null
+
+# ---- fonts: any path opens, because a test machine need not have the face.
+
+define gfx_font_open(path, pixels) as:
+    _gfxtk_bump of "font_open"
+    if pixels < 1 or pixels > 65535 or pixels != (floor of pixels):
+        throw of {"kind": "value", "message": f"gfx_font_open: size {pixels} for {path}"}
+    GFXTK.next is GFXTK.next + 1
+    local handle is f"@gfx-font:{GFXTK.next}"
+    dict_set of [GFXTK.fonts, handle, pixels]
+    return handle
+
+define gfx_font_close(handle) as:
+    _gfxtk_bump of "font_close"
+    _gfxtk_px of [handle, "gfx_font_close"]
+    dict_remove of [GFXTK.fonts, handle]
+    return null
+
+define _gfxtk_px(handle, who) as:
+    local px is GFXTK.fonts[f"{handle}"]
+    if px == null:
+        throw of {"kind": "value", "message": f"{who}: closed or unknown font"}
+    return px
 
 # Headless clip: the current clip rect is kept so a test can read it back
 # (gfx_testkit_clip). `gfx_clip of null` clears it, as the backend does.
@@ -132,17 +223,33 @@ define gfx_ticks(_args) as:
 # The 5x7 bitmap-font math (#593), so layout is the same on every machine.
 # With metrics off they return null, which lib/ui_draw.eigs's load-time
 # probe reads as "no metrics" and takes its own fallback path.
-define gfx_text_width(text, scale) as:
+# A font handle in the scale slot measures 3/5 of its size a character, and
+# 6/5 of it high: about what DejaVu Sans Bold, the usual face, does.
+define gfx_text_width(text, scale is 1) as:
     _gfxtk_bump of "text_width"
     if GFXTK.metrics != 1:
         return null
+    if (type of scale) == "str":
+        return ceil of ((len of text) * (_gfxtk_px of [scale, "gfx_text_width"]) * 0.6)
     return (len of text) * 6 * scale
 
-define gfx_text_height(scale) as:
+define gfx_text_height(scale is 1) as:
     _gfxtk_bump of "text_height"
     if GFXTK.metrics != 1:
         return null
+    if (type of scale) == "str":
+        return ceil of ((_gfxtk_px of [scale, "gfx_text_height"]) * 1.2)
     return 7 * scale
+
+# The whole text box, which is what the glyphs can cover at most.
+define gfx_text_ink(text, scale is 1, x is 0, y is 0) as:
+    _gfxtk_bump of "text_ink"
+    if GFXTK.metrics != 1:
+        return null
+    if (type of scale) == "str":
+        local px is _gfxtk_px of [scale, "gfx_text_ink"]
+        return [x, y, x + (ceil of ((len of text) * px * 0.6)), y + (ceil of (px * 1.2))]
+    return [x, y, x + (len of text) * 6 * scale, y + 7 * scale]
 
 # EigenOS task-side key input: the next queued key code, or -1.
 define win_key(_args) as:
@@ -195,7 +302,8 @@ define gfx_testkit_key(code) as:
     return null
 
 # Forget every call, the clip, the tape, the keys and the frame count, and
-# restart the clock. Configuration (record, ticks, metrics) is kept.
+# restart the clock. Configuration (record, ticks, metrics) is kept, and so
+# are open images and fonts: the program under test still holds their handles.
 define gfx_testkit_reset() as:
     GFXTK.log is []
     GFXTK.counts is {}

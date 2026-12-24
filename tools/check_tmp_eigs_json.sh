@@ -5,7 +5,9 @@
 set -euo pipefail
 ROOT="${1:-.}"
 cd "$ROOT"
-mapfile -t hits < <(git grep -nE 'mktemp|\$\{?TMPDIR|\$TMP/|/tmp/' -- '*.sh' 'tests' 'test' '.github' 2>/dev/null || true)
+# --untracked: a new script must be seen before its first commit, or a local
+# pass says nothing about it.
+mapfile -t hits < <(git grep --untracked -nE 'mktemp|\$\{?TMPDIR|\$TMP/|/tmp/' -- '*.sh' 'tests' 'test' '.github' 2>/dev/null || true)
 if [[ ${#hits[@]} -eq 0 ]]; then
   echo "OK: no TMP/mktemp hits in shell/test paths"
   exit 0
