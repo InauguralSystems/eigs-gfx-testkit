@@ -61,6 +61,11 @@ define gfx_open(args) as:
     _gfxtk_out of ["open", args]
     return 1
 
+# A recorded open creates no SDL window, so there is no video driver.
+define gfx_driver(_args) as:
+    _gfxtk_bump of "driver"
+    return null
+
 define gfx_close(args) as:
     _gfxtk_out of ["close", args]
     return null
