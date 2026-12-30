@@ -112,6 +112,13 @@ check of ["height probes are counted, on or off", gfx_testkit_count of "text_hei
 
 # ---- queries without a log entry are still counted ----
 gfx_testkit_reset of []
+check of ["no driver before open", gfx_driver of null, null]
+gfx_open of [640, 480, "headless"]
+check of ["a recorded open has no SDL driver", gfx_driver of null, null]
+gfx_close of null
+check of ["no driver after close", gfx_driver of null, null]
+check of ["driver queries are counted", gfx_testkit_count of "driver", 3]
+check of ["only open and close are logged", len of (gfx_testkit_log of []), 2]
 check of ["no pixels to read", gfx_read of [1, 1], null]
 check of ["reads are counted", gfx_testkit_count of "read", 1]
 

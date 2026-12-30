@@ -306,6 +306,7 @@ and `--pkg install --no-dev` leaves it out.
 | `gfx_open`, `gfx_close`, `gfx_clear`, `gfx_rect`, `gfx_rrect`, `gfx_line`, `gfx_point`, `gfx_circle`, `gfx_polygon`, `gfx_text`, `gfx_fb`, `gfx_blend_mode`, `gfx_title`, `gfx_present` | Counted; logged as `[kind, args]` while recording is on. `gfx_open` returns 1, the rest null. An unknown blend mode raises `value`. |
 | `gfx_image_load`, `gfx_image_capture`, `gfx_image_size`, `gfx_image_draw`, `gfx_image_free` | Counted; captures and draws are logged. Handles are real: a closed or invented one raises `value`. `gfx_image_load` reads the size from the PNG header, so a missing file raises `io`. |
 | `gfx_font_open`, `gfx_font_close` | Counted. Any path opens, because a test machine need not have the face. A closed handle raises `value`. |
+| `gfx_driver` | Counted as `"driver"` and omitted from the draw log. Returns `null` even after `gfx_open` because the kit creates no SDL window. |
 | `gfx_read` | Counted; null, because there are no pixels. |
 | `gfx_clip` | As above, and the current clip is kept (`gfx_clip of null` clears it). |
 | `gfx_poll` | The next queued event whose frame has been reached, else null. |

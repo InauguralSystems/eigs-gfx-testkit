@@ -3,7 +3,7 @@
 there, and see whether it notices.
 
   plant.py FAULTS.py [name ...] [--jobs 4] [--timeout 300] [--test COMMAND ...]
-  plant.py FAULTS.py --lands
+  plant.py FAULTS.py --lands [name ...]
 
 FAULTS.py lies in the project and defines
 
@@ -115,7 +115,8 @@ def main():
     a.add_argument("--timeout", type=float, default=300)
     a.add_argument("--test", action="append", default=[])
     a.add_argument("--lands", action="store_true")
-    o = a.parse_args()
+    # Accept fault names after --lands as well as directly after the file.
+    o = a.parse_intermixed_args()
 
     sys.dont_write_bytecode = True
     spec = runpy.run_path(o.faults)
